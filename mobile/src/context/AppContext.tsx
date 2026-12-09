@@ -919,6 +919,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const lastPartnerSqueezeAtRef = useRef<string | null>(null);
   const livePulseSenderRef = useRef<(() => void) | null>(null);
   const lastLivePulseReceivedAtRef = useRef<number>(0);
+  const deletedAlbumItemIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    AsyncStorage.getItem('aubade_deleted_album_item_ids')
+      .then((raw) => {
+        if (!raw) return;
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          deletedAlbumItemIdsRef.current = new Set(arr.filter((x) => typeof x === 'string'));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const sendLivePulse = useCallback(() => {
     livePulseSenderRef.current?.();
@@ -1232,8 +1245,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           };
           resolveAndApply();
           maybeNotifyPartnerEvent('click');
-        } else if (recordType === 'album_items' && Array.isArray(data)) {
-          const incoming = data as AlbumItem[];
+        } else if (
+          recordType === 'album_items' &&
+          (Array.isArray(data) ||
+            (data && typeof data === 'object' && Array.isArray((data as { items?: unknown }).items)))
+        ) {
+          const payloadObj = Array.isArray(data)
+            ? { items: data as AlbumItem[], deletedIds: [] as string[] }
+            : (data as { items: AlbumItem[]; deletedIds?: string[] });
+          if (Array.isArray(payloadObj.deletedIds)) {
+            for (const did of payloadObj.deletedIds) {
+              deletedAlbumItemIdsRef.current.add(did);
+            }
+            AsyncStorage.setItem(
+              'aubade_deleted_album_item_ids',
+              JSON.stringify(Array.from(deletedAlbumItemIdsRef.current))
+            ).catch(() => {});
+          }
+          const incoming = payloadObj.items.filter(
+            (it) => !deletedAlbumItemIdsRef.current.has(it.id)
+          );
           const mergeAlbumItems = async () => {
             const hydrated = await Promise.all(
               incoming.map(async (it) => {
@@ -1256,8 +1287,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             );
             setAlbumItems((prev) => {
               const byId = new Map<string, AlbumItem>();
-              for (const p of prev) byId.set(p.id, p);
+              for (const p of prev) {
+                if (!deletedAlbumItemIdsRef.current.has(p.id)) byId.set(p.id, p);
+              }
               for (const h of hydrated) {
+                if (deletedAlbumItemIdsRef.current.has(h.id)) continue;
                 const existing = byId.get(h.id);
                 byId.set(h.id, {
                   ...h,
@@ -1339,7 +1373,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           ) {
             continue;
           }
-          if (r.recordType !== 'photo_drop' && r.recordType !== 'album_items') {
+          if (r.recordType === 'album_items') {
+            const ownerKey = `album_items:${r.ownerId ?? 'anon'}`;
+            if (seen.has(ownerKey)) continue;
+            seen.add(ownerKey);
+          } else if (r.recordType !== 'photo_drop') {
             if (seen.has(r.recordType)) continue;
             seen.add(r.recordType);
           }
@@ -1357,8 +1395,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(nextAlbums)).catch(
               () => {}
             );
-          } else if (r.recordType === 'album_items' && Array.isArray(r.data)) {
-            const incoming = r.data as AlbumItem[];
+          } else if (
+            r.recordType === 'album_items' &&
+            (Array.isArray(r.data) ||
+              (r.data &&
+                typeof r.data === 'object' &&
+                Array.isArray((r.data as { items?: unknown }).items)))
+          ) {
+            const payloadObj = Array.isArray(r.data)
+              ? { items: r.data as AlbumItem[], deletedIds: [] as string[] }
+              : (r.data as { items: AlbumItem[]; deletedIds?: string[] });
+            if (Array.isArray(payloadObj.deletedIds)) {
+              for (const did of payloadObj.deletedIds) {
+                deletedAlbumItemIdsRef.current.add(did);
+              }
+              AsyncStorage.setItem(
+                'aubade_deleted_album_item_ids',
+                JSON.stringify(Array.from(deletedAlbumItemIdsRef.current))
+              ).catch(() => {});
+            }
+            const incoming = payloadObj.items.filter(
+              (it) => !deletedAlbumItemIdsRef.current.has(it.id)
+            );
             Promise.all(
               incoming.map(async (it) => {
                 if (
@@ -1380,8 +1438,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             ).then((hydrated) => {
               setAlbumItems((prev) => {
                 const byId = new Map<string, AlbumItem>();
-                for (const p of prev) byId.set(p.id, p);
+                for (const p of prev) {
+                  if (!deletedAlbumItemIdsRef.current.has(p.id)) byId.set(p.id, p);
+                }
                 for (const h of hydrated) {
+                  if (deletedAlbumItemIdsRef.current.has(h.id)) continue;
                   const existing = byId.get(h.id);
                   byId.set(h.id, {
                     ...h,
@@ -2161,9 +2222,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           ownerId: profile.userId,
           roomKeyB64: roomKeyRef.current,
           recordType: 'album_items',
-          data: nextItems.map(({ localUri, ...rest }) =>
-            localUri?.startsWith('data:') ? { ...rest, localUri } : rest
-          ),
+          data: {
+            items: nextItems.map(({ localUri, ...rest }) =>
+              localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+            ),
+            deletedIds: Array.from(deletedAlbumItemIdsRef.current),
+          },
         }).catch(() => {});
         syncEncryptedRecord({
           roomId: profile.roomId,
@@ -2361,6 +2425,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const deleteAlbumItem = useCallback(
     async (itemId: string) => {
+      deletedAlbumItemIdsRef.current.add(itemId);
+      AsyncStorage.setItem(
+        'aubade_deleted_album_item_ids',
+        JSON.stringify(Array.from(deletedAlbumItemIdsRef.current))
+      ).catch(() => {});
       const nextItems = albumItems.filter((i) => i.id !== itemId);
       const nextAlbums = albums.map((a) => ({
         ...a,
@@ -2372,8 +2441,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         AsyncStorage.setItem(STORAGE_KEYS.ALBUM_ITEMS, JSON.stringify(nextItems)),
         AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(nextAlbums)),
       ]);
+      if (profile?.roomId && profile?.userId && roomKeyRef.current) {
+        syncEncryptedRecord({
+          roomId: profile.roomId,
+          ownerId: profile.userId,
+          roomKeyB64: roomKeyRef.current,
+          recordType: 'album_items',
+          data: {
+            items: nextItems.map(({ localUri, ...rest }) =>
+              localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+            ),
+            deletedIds: Array.from(deletedAlbumItemIdsRef.current),
+          },
+        }).catch(() => {});
+        syncEncryptedRecord({
+          roomId: profile.roomId,
+          ownerId: profile.userId,
+          roomKeyB64: roomKeyRef.current,
+          recordType: 'albums',
+          data: nextAlbums,
+        }).catch(() => {});
+      }
     },
-    [albumItems, albums]
+    [albumItems, albums, profile?.roomId, profile?.userId]
   );
 
   const updateAlbumItemCaption = useCallback(
@@ -2452,9 +2542,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           ownerId: profile.userId,
           roomKeyB64: roomKeyRef.current,
           recordType: 'album_items',
-          data: nextItems.map(({ localUri, ...rest }) =>
-            localUri?.startsWith('data:') ? { ...rest, localUri } : rest
-          ),
+          data: {
+            items: nextItems.map(({ localUri, ...rest }) =>
+              localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+            ),
+            deletedIds: Array.from(deletedAlbumItemIdsRef.current),
+          },
         }).catch(() => {});
         syncEncryptedRecord({
           roomId: profile.roomId,
@@ -2593,9 +2686,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           ownerId: profile.userId,
           roomKeyB64: roomKeyRef.current,
           recordType: 'album_items',
-          data: nextItems.map(({ localUri, ...rest }) =>
-            localUri?.startsWith('data:') ? { ...rest, localUri } : rest
-          ),
+          data: {
+            items: nextItems.map(({ localUri, ...rest }) =>
+              localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+            ),
+            deletedIds: Array.from(deletedAlbumItemIdsRef.current),
+          },
         }).catch(() => {});
         syncEncryptedRecord({
           roomId: profile.roomId,
