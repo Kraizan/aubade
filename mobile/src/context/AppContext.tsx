@@ -276,6 +276,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   );
   const [wishList, setWishList] = useState<WishItem[]>(initialDefaults.wishList);
   const roomKeyRef = useRef<string | null>(null);
+  const [roomKeyVersion, setRoomKeyVersion] = useState(0);
 
   // Hydrate persisted state on launch — load directly into the app for now
   useEffect(() => {
@@ -877,6 +878,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     }).catch(() => {});
   }, []);
 
+  const triggerSqueezeHaptic = useCallback(async (type: SqueezeType = 'squeeze') => {
+    try {
+      if (Platform.OS === 'android') {
+        if (type === 'tap') {
+          Vibration.vibrate(45);
+        } else if (type === 'hug') {
+          Vibration.vibrate([0, 180, 90, 240]);
+        } else if (type === 'kiss') {
+          Vibration.vibrate([0, 40, 70, 40, 70, 80]);
+        } else {
+          // Deep lub-dub heartbeat
+          Vibration.vibrate([0, 85, 95, 160, 260, 85, 95, 160]);
+        }
+      } else {
+        if (type === 'tap') {
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        } else if (type === 'hug') {
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
+        } else if (type === 'kiss') {
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 90);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 180);
+        } else {
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 380);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 490);
+        }
+      }
+    } catch {}
+  }, []);
+
   // Subscribe to live Supabase Realtime messages & partner pairing when in sanctuary
   useEffect(() => {
     const roomId = profile?.roomId;
@@ -895,6 +929,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       if (unsealed && unsealed !== roomKeyRef.current) {
         roomKeyRef.current = unsealed;
         await setSecureItem(SECURE_KEYS.ROOM_KEY, unsealed);
+        setRoomKeyVersion((v) => v + 1);
         const healedMsgs = await fetchCloudMessages({
           roomId,
           myUserId: userId,
@@ -1108,29 +1143,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       },
     });
 
-    // Hydrate latest shared encrypted records on unlock
-    fetchCloudRecords({ roomId, roomKeyB64: roomKey }).then((recs) => {
-      const seen = new Set<string>();
-      for (const r of recs) {
-        if (seen.has(r.recordType)) continue;
-        seen.add(r.recordType);
-        if (r.recordType === 'cheat_sheet' && r.data) {
-          setCheatSheet(r.data as PartnerCheatSheet);
-        } else if (r.recordType === 'date_event' && Array.isArray(r.data)) {
-          setDates(r.data as DateEvent[]);
-        } else if (r.recordType === 'meetup_list' && Array.isArray(r.data)) {
-          setMeetupItems(r.data as MeetupItem[]);
-        } else if (r.recordType === 'saved_links' && Array.isArray(r.data)) {
-          setSavedLinks(r.data as SavedLinkItem[]);
+    // Hydrate latest shared encrypted records on unlock & poll every 4s as WebSocket fallback
+    const syncLatestFromCloud = () => {
+      const activeKey = roomKeyRef.current;
+      if (!activeKey) return;
+      fetchCloudMessages({ roomId, myUserId: userId, roomKeyB64: activeKey }).then(
+        (cloudMsgs) => {
+          if (cloudMsgs.length === 0) return;
+          setMessages((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            let changed = false;
+            const merged = [...prev];
+            for (const cm of cloudMsgs) {
+              if (!seen.has(cm.id)) {
+                merged.push(cm);
+                changed = true;
+              }
+            }
+            if (!changed) return prev;
+            merged.sort(
+              (a, b) =>
+                new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+            );
+            AsyncStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(merged)).catch(
+              () => {}
+            );
+            return merged;
+          });
         }
-      }
-    });
+      );
+      fetchCloudRecords({ roomId, roomKeyB64: activeKey }).then((recs) => {
+        const seen = new Set<string>();
+        for (const r of recs) {
+          if (seen.has(r.recordType)) continue;
+          seen.add(r.recordType);
+          if (r.recordType === 'cheat_sheet' && r.data) {
+            setCheatSheet(r.data as PartnerCheatSheet);
+          } else if (r.recordType === 'date_event' && Array.isArray(r.data)) {
+            setDates(r.data as DateEvent[]);
+          } else if (r.recordType === 'meetup_list' && Array.isArray(r.data)) {
+            setMeetupItems(r.data as MeetupItem[]);
+          } else if (r.recordType === 'saved_links' && Array.isArray(r.data)) {
+            setSavedLinks(r.data as SavedLinkItem[]);
+          } else if (r.recordType === 'squeeze' && r.data && r.ownerId !== userId) {
+            const inc = r.data as SqueezeState;
+            setSqueeze((prev) => {
+              if (prev.lastAt === inc.lastAt && prev.lastFrom === 'partner') {
+                return prev;
+              }
+              const nextSqueeze: SqueezeState = { ...inc, lastFrom: 'partner' };
+              AsyncStorage.setItem(
+                STORAGE_KEYS.SQUEEZE,
+                JSON.stringify(nextSqueeze)
+              ).catch(() => {});
+              triggerSqueezeHaptic(inc.lastType ?? 'squeeze');
+              return nextSqueeze;
+            });
+          } else if (
+            r.recordType === 'status_strip' &&
+            r.data &&
+            r.ownerId !== userId
+          ) {
+            const patch = r.data as { mood?: string; parentsAround?: boolean };
+            setProfile((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    partnerMood: patch.mood ?? prev.partnerMood,
+                    partnerAvailability: patch.parentsAround
+                      ? 'parents_around'
+                      : 'free',
+                  }
+                : prev
+            );
+          }
+        }
+      });
+    };
+
+    syncLatestFromCloud();
+    const pollTimer = setInterval(syncLatestFromCloud, 4000);
 
     return () => {
+      clearInterval(pollTimer);
       unsub();
       unsubRecords();
     };
-  }, [profile, unlockState]);
+  }, [profile, unlockState, roomKeyVersion, triggerSqueezeHaptic]);
 
   const sendMessage = useCallback(
     async (
@@ -1392,39 +1491,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     },
     [profile?.roomId]
   );
-
-  const triggerSqueezeHaptic = useCallback(async (type: SqueezeType = 'squeeze') => {
-    try {
-      if (Platform.OS === 'android') {
-        if (type === 'tap') {
-          Vibration.vibrate(45);
-        } else if (type === 'hug') {
-          Vibration.vibrate([0, 180, 90, 240]);
-        } else if (type === 'kiss') {
-          Vibration.vibrate([0, 40, 70, 40, 70, 80]);
-        } else {
-          // Deep lub-dub heartbeat
-          Vibration.vibrate([0, 85, 95, 160, 260, 85, 95, 160]);
-        }
-      } else {
-        if (type === 'tap') {
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        } else if (type === 'hug') {
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
-        } else if (type === 'kiss') {
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 90);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 180);
-        } else {
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 380);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 490);
-        }
-      }
-    } catch {}
-  }, []);
 
   const sendSqueeze = useCallback(
     async (type: SqueezeType = 'squeeze') => {

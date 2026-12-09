@@ -550,6 +550,7 @@ export async function fetchCloudRecords(params: {
   Array<{
     recordType: string;
     data: unknown;
+    ownerId?: string;
   }>
 > {
   const res = await apiFetch<{
@@ -557,16 +558,21 @@ export async function fetchCloudRecords(params: {
       record_type: string;
       ciphertext: string;
       nonce: string;
+      owner_id?: string;
     }>;
   }>(`/rooms/${params.roomId}/records`);
   if (!res?.records) return [];
 
-  const out: Array<{ recordType: string; data: unknown }> = [];
+  const out: Array<{ recordType: string; data: unknown; ownerId?: string }> = [];
   for (const r of res.records) {
     const plain = decryptWithRoomKey(r.ciphertext, r.nonce, params.roomKeyB64);
     if (!plain) continue;
     try {
-      out.push({ recordType: r.record_type, data: JSON.parse(plain) });
+      out.push({
+        recordType: r.record_type,
+        data: JSON.parse(plain),
+        ownerId: r.owner_id,
+      });
     } catch {
       // ignore
     }
