@@ -29,7 +29,8 @@ import {
   purchaseProEntitlementAsync,
   restoreProEntitlementAsync,
 } from '../../services/localAI';
-import { getSecureItem, SECURE_KEYS } from '../../services/secureStorage';
+import { getSecureItem } from '../../services/secureStorage';
+import { SECURE_KEYS } from '../../context/appStorage';
 
 export const SettingsTab: React.FC = () => {
   const { profile, updateProfile, changePin, unpairAndWipe } = useApp();
