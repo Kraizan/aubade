@@ -22,6 +22,7 @@ import { AddMemorySheet } from '../../components/albums/AddMemorySheet';
 import { MemoryViewerModal } from '../../components/albums/MemoryViewerModal';
 import { LookbackCard } from '../../components/albums/LookbackCard';
 import { AlbumModals } from '../../components/albums/AlbumModals';
+import { formatDuration } from '../../utils/formatters';
 
 interface AlbumsTabProps {
   onGoToChat?: () => void;
@@ -29,13 +30,6 @@ interface AlbumsTabProps {
 
 type MediaFilter = 'all' | 'photo' | 'video' | 'note' | 'voice';
 type AddMode = 'media' | 'note' | 'voice';
-
-function formatDuration(sec?: number): string {
-  const s = Math.max(0, Math.round(sec ?? 0));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
-}
 
 export const AlbumsTab: React.FC<AlbumsTabProps> = ({ onGoToChat }) => {
   const {

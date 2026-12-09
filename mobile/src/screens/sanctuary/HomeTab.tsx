@@ -28,6 +28,7 @@ import { CoupleConnectionCard } from '../../components/home/CoupleConnectionCard
 import { DailyPromptCard } from '../../components/home/DailyPromptCard';
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { SqueezeType } from '../../types/app';
+import { formatAgo, formatExpiresIn } from '../../utils/formatters';
 
 const SQUEEZE_PAST: Record<SqueezeType, string> = {
   tap: 'sent a quick pulse',
@@ -35,16 +36,6 @@ const SQUEEZE_PAST: Record<SqueezeType, string> = {
   squeeze: 'sent a deep heartbeat',
   kiss: 'sent a flutter',
 };
-
-function formatAgo(iso?: string | null): string {
-  if (!iso) return 'Tap or hold to send';
-  const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
-}
 
 export const HomeTab: React.FC<{
   onGoToChat: () => void;
@@ -204,16 +195,6 @@ export const HomeTab: React.FC<{
         : 'Tap for a pulse · Hold for a heartbeat';
 
   const activeGlimpse = glimpses[glimpseIdx] ?? photoDrop;
-
-  const formatExpiresIn = (expiresAt?: string, createdAt?: string): string => {
-    const exp = expiresAt
-      ? new Date(expiresAt).getTime()
-      : createdAt
-        ? new Date(createdAt).getTime() + 86400000
-        : Date.now() + 86400000;
-    const hrs = Math.max(1, Math.ceil((exp - Date.now()) / 3600000));
-    return `${hrs}h left`;
-  };
 
   return (
     <ScrollView

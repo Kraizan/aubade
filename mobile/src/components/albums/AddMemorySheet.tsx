@@ -25,14 +25,9 @@ import { CoupleTheme, SERIF_FONT } from '../../theme/coupleTheme';
 import { DS, TYPOGRAPHY } from '../../theme/designSystem';
 import { Album } from '../../types/app';
 
-type AddMode = 'media' | 'note' | 'voice';
+import { formatDuration } from '../../utils/formatters';
 
-function formatDuration(sec?: number): string {
-  const s = Math.max(0, Math.round(sec ?? 0));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
-}
+type AddMode = 'media' | 'note' | 'voice';
 
 interface AddMemorySheetProps {
   visible: boolean;

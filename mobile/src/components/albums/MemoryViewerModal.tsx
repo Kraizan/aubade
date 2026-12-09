@@ -21,14 +21,9 @@ import { CoupleTheme, SERIF_FONT } from '../../theme/coupleTheme';
 import { Album, AlbumItem } from '../../types/app';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 
-const SCREEN_W = Dimensions.get('window').width;
+import { formatDuration } from '../../utils/formatters';
 
-function formatDuration(sec?: number): string {
-  const s = Math.max(0, Math.round(sec ?? 0));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
-}
+const SCREEN_W = Dimensions.get('window').width;
 
 const VideoPlayerBox: React.FC<{ uri: string }> = ({ uri }) => {
   const player = useVideoPlayer(uri, (p) => {
