@@ -14,7 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { AudioPlayer, createAudioPlayer } from 'expo-audio';
 import { CoupleTheme, SERIF_FONT } from '../../theme/coupleTheme';

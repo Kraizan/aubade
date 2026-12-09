@@ -1,6 +1,8 @@
 import nacl from 'tweetnacl';
 import { decodeBase64, encodeBase64 } from 'tweetnacl-util';
 import * as Crypto from 'expo-crypto';
+import * as FileSystem from 'expo-file-system/legacy';
+import { Platform } from 'react-native';
 import { supabase, isSupabaseConfigured } from './supabase';
 import {
   decryptWithRoomKey,
@@ -263,6 +265,13 @@ export async function deleteCloudMessage(params: {
   });
 }
 
+const decryptedMsgCache = new Map<string, ChatMessage>();
+const decryptedRecordCache = new Map<
+  string,
+  { recordType: string; data: unknown; ownerId?: string }
+>();
+const mediaUriCache = new Map<string, string>();
+
 export async function fetchCloudMessages(params: {
   roomId: string;
   myUserId: string;
@@ -285,11 +294,17 @@ export async function fetchCloudMessages(params: {
 
   const out: ChatMessage[] = [];
   for (const row of res.messages) {
+    const cacheKey = `${params.myUserId}:${row.id}:${row.viewed_at ?? ''}:${row.nonce}`;
+    const cached = decryptedMsgCache.get(cacheKey);
+    if (cached) {
+      out.push(cached);
+      continue;
+    }
     const decrypted = decryptWithRoomKey(row.ciphertext, row.nonce, params.roomKeyB64);
     if (!decrypted) continue;
     try {
       const parsed = JSON.parse(decrypted) as EncryptedMessagePayload;
-      out.push({
+      const msg: ChatMessage = {
         id: row.id,
         sender: row.sender_id === params.myUserId ? 'me' : 'partner',
         text: parsed.text,
@@ -305,7 +320,10 @@ export async function fetchCloudMessages(params: {
         voiceDurationSec: parsed.voiceDurationSec,
         imageUri: parsed.imageUri,
         audioUri: parsed.audioUri,
-      });
+      };
+      if (decryptedMsgCache.size > 300) decryptedMsgCache.clear();
+      decryptedMsgCache.set(cacheKey, msg);
+      out.push(msg);
     } catch {
       // ignore malformed
     }
@@ -531,6 +549,24 @@ export async function downloadAndDecryptMedia(params: {
   fileNonceB64: string;
   mimeType: AlbumItem['mimeType'];
 }): Promise<string | null> {
+  const memHit = mediaUriCache.get(params.storagePath);
+  if (memHit) return memHit;
+
+  const ext = params.mimeType === 'video/mp4' ? '.mp4' : '.jpg';
+  const safeName = params.storagePath.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const cachePath =
+    Platform.OS !== 'web' && FileSystem.cacheDirectory
+      ? `${FileSystem.cacheDirectory}aubade-media-${safeName}${ext}`
+      : null;
+
+  if (cachePath) {
+    const info = await FileSystem.getInfoAsync(cachePath).catch(() => null);
+    if (info?.exists) {
+      mediaUriCache.set(params.storagePath, cachePath);
+      return cachePath;
+    }
+  }
+
   if (!supabase) return null;
   const { data, error } = await supabase.storage
     .from('encrypted-media')
@@ -565,7 +601,22 @@ export async function downloadAndDecryptMedia(params: {
   );
   if (!opened) return null;
 
-  return `data:${params.mimeType};base64,${encodeBase64(opened)}`;
+  const b64 = encodeBase64(opened);
+  if (cachePath) {
+    try {
+      await FileSystem.writeAsStringAsync(cachePath, b64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      mediaUriCache.set(params.storagePath, cachePath);
+      return cachePath;
+    } catch {
+      // Fallback to data URI if cache write fails
+    }
+  }
+
+  const dataUri = `data:${params.mimeType};base64,${b64}`;
+  mediaUriCache.set(params.storagePath, dataUri);
+  return dataUri;
 }
 
 export async function fetchCloudRecords(params: {
@@ -590,14 +641,23 @@ export async function fetchCloudRecords(params: {
 
   const out: Array<{ recordType: string; data: unknown; ownerId?: string }> = [];
   for (const r of res.records) {
+    const cacheKey = `${r.record_type}:${r.owner_id ?? ''}:${r.nonce}`;
+    const cached = decryptedRecordCache.get(cacheKey);
+    if (cached) {
+      out.push(cached);
+      continue;
+    }
     const plain = decryptWithRoomKey(r.ciphertext, r.nonce, params.roomKeyB64);
     if (!plain) continue;
     try {
-      out.push({
+      const entry = {
         recordType: r.record_type,
         data: JSON.parse(plain),
         ownerId: r.owner_id,
-      });
+      };
+      if (decryptedRecordCache.size > 300) decryptedRecordCache.clear();
+      decryptedRecordCache.set(cacheKey, entry);
+      out.push(entry);
     } catch {
       // ignore
     }

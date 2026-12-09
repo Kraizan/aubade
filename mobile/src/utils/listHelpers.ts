@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { SavedItemType, SavedLinkItem } from '../types/app';
 
 export function extractDomain(url?: string): string | null {

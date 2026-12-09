@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { CoupleTheme, getCardElevation, SERIF_FONT } from '../../theme/coupleTheme';
 import { Album, AlbumItem } from '../../types/app';
 

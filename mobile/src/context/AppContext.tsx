@@ -1332,11 +1332,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       },
     });
 
-    // Hydrate latest shared encrypted records on unlock & poll every 4s as WebSocket fallback
+    // Hydrate latest shared encrypted records on unlock & poll every 8s (only when active) as WebSocket fallback
+    let syncInFlight = false;
     const syncLatestFromCloud = () => {
+      if (syncInFlight || AppState.currentState !== 'active') return;
       const activeKey = roomKeyRef.current;
       if (!activeKey) return;
-      fetchCloudMessages({ roomId, myUserId: userId, roomKeyB64: activeKey }).then(
+      syncInFlight = true;
+      Promise.allSettled([
+        fetchCloudMessages({ roomId, myUserId: userId, roomKeyB64: activeKey }).then(
         (cloudMsgs) => {
           if (cloudMsgs.length === 0) return;
           setMessages((prev) => {
@@ -1360,7 +1364,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             return merged;
           });
         }
-      );
+      ),
       fetchCloudRecords({ roomId, roomKeyB64: activeKey }).then((recs) => {
         const seen = new Set<string>();
         const seenPhotoIds = new Set<string>();
@@ -1565,6 +1569,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             );
           }
         }
+      }),
+      ]).finally(() => {
+        syncInFlight = false;
       });
     };
 
@@ -1579,16 +1586,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     livePulseSenderRef.current = livePulse.sendPulse;
 
     syncLatestFromCloud();
-    const pollTimer = setInterval(syncLatestFromCloud, 4000);
+    const pollTimer = setInterval(syncLatestFromCloud, 8000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') syncLatestFromCloud();
+    });
 
     return () => {
       clearInterval(pollTimer);
+      appStateSub.remove();
       livePulseSenderRef.current = null;
       livePulse.unsubscribe();
       unsub();
       unsubRecords();
     };
-  }, [profile, unlockState, roomKeyVersion, triggerSqueezeHaptic]);
+  }, [profile?.roomId, profile?.userId, unlockState, roomKeyVersion, triggerSqueezeHaptic]);
 
   const sendMessage = useCallback(
     async (
@@ -2224,7 +2235,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           recordType: 'album_items',
           data: {
             items: nextItems.map(({ localUri, ...rest }) =>
-              localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+              !rest.storagePath && localUri?.startsWith('data:')
+                ? { ...rest, localUri }
+                : rest
             ),
             deletedIds: Array.from(deletedAlbumItemIdsRef.current),
           },
@@ -2449,7 +2462,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           recordType: 'album_items',
           data: {
             items: nextItems.map(({ localUri, ...rest }) =>
-              localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+              !rest.storagePath && localUri?.startsWith('data:')
+                ? { ...rest, localUri }
+                : rest
             ),
             deletedIds: Array.from(deletedAlbumItemIdsRef.current),
           },
@@ -2544,7 +2559,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           recordType: 'album_items',
           data: {
             items: nextItems.map(({ localUri, ...rest }) =>
-              localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+              !rest.storagePath && localUri?.startsWith('data:')
+                ? { ...rest, localUri }
+                : rest
             ),
             deletedIds: Array.from(deletedAlbumItemIdsRef.current),
           },
@@ -2688,7 +2705,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           recordType: 'album_items',
           data: {
             items: nextItems.map(({ localUri, ...rest }) =>
-              localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+              !rest.storagePath && localUri?.startsWith('data:')
+                ? { ...rest, localUri }
+                : rest
             ),
             deletedIds: Array.from(deletedAlbumItemIdsRef.current),
           },

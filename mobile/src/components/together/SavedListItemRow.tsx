@@ -1,6 +1,6 @@
 import React from 'react';
 import { Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { CoupleTheme, getCardElevation } from '../../theme/coupleTheme';
 import { DS } from '../../theme/designSystem';

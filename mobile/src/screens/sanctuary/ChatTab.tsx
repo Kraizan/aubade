@@ -13,7 +13,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
 import { AudioPlayer,
   createAudioPlayer,
@@ -444,6 +444,10 @@ export const ChatTab: React.FC<ChatTabProps> = ({
         data={invertedMessages}
         inverted={invertedMessages.length > 0}
         extraData={{ activeMsgId, highlightedId, revealedWhispers, playingId, playProgress }}
+        initialNumToRender={16}
+        maxToRenderPerBatch={10}
+        windowSize={9}
+        removeClippedSubviews={Platform.OS === 'android'}
         onScrollToIndexFailed={({ index }) => {
           setTimeout(() => {
             listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });

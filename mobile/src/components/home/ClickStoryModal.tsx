@@ -12,7 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { CoupleTheme, SERIF_FONT } from '../../theme/coupleTheme';
 import { PhotoDrop } from '../../types/app';
 import { ConfirmDialog } from '../common/ConfirmDialog';

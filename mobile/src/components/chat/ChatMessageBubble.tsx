@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { AlbumItem, ChatMessage, PhotoDrop } from '../../types/app';
 import { CoupleTheme } from '../../theme/coupleTheme';

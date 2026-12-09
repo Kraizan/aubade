@@ -1,5 +1,5 @@
 import { Platform, ViewStyle } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { RolePreset, ThemeMode } from '../types/app';
 
 export const SERIF_FONT = Platform.OS === 'ios' ? 'Georgia' : 'serif';

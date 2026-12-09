@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { CoupleTheme, getCardElevation, SERIF_FONT } from '../../theme/coupleTheme';
 import { DS, TYPOGRAPHY } from '../../theme/designSystem';
 import { DailyPromptEntry } from '../../types/app';

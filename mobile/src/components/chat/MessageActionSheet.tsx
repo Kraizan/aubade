@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Platform, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { CoupleTheme } from '../../theme/coupleTheme';
 import { ChatMessage } from '../../types/app';
 import { BottomSheet } from '../common/BottomSheet';

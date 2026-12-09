@@ -13,7 +13,7 @@ import {
   Vibration,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { useApp } from '../../context/AppContext';
@@ -182,8 +182,8 @@ export const HomeTab: React.FC<{
 
       const res =
         source === 'camera'
-          ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.75 })
-          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.75 });
+          ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.55 })
+          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.55 });
       if (!res.canceled && res.assets[0]?.uri) {
         await sendPhotoDrop(res.assets[0].uri, 'Just now');
       }
