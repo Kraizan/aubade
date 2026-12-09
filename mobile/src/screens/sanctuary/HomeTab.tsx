@@ -83,7 +83,9 @@ export const HomeTab: React.FC<{
   const [clickMenuOpen, setClickMenuOpen] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const holdStartRef = useRef<number>(0);
+  const isHoldingRef = useRef<boolean>(false);
   const pulseTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const uiTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const ringAnim = useRef(new Animated.Value(0)).current;
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
@@ -98,6 +100,7 @@ export const HomeTab: React.FC<{
       showSub.remove();
       hideSub.remove();
       if (pulseTimerRef.current) clearInterval(pulseTimerRef.current);
+      if (uiTimerRef.current) clearInterval(uiTimerRef.current);
     };
   }, []);
 
@@ -124,22 +127,39 @@ export const HomeTab: React.FC<{
   };
 
   const handleTouchPressIn = () => {
+    if (isHoldingRef.current) return;
+    isHoldingRef.current = true;
     holdStartRef.current = Date.now();
-    setHoldStage('Warm Heartbeat...');
+    setHoldStage('Warm Heartbeat · 0.0s');
     triggerHeartbeatTick();
     sendLivePulse();
-    pulseTimerRef.current = setInterval(() => {
+    if (pulseTimerRef.current) clearInterval(pulseTimerRef.current);
+    if (uiTimerRef.current) clearInterval(uiTimerRef.current);
+
+    uiTimerRef.current = setInterval(() => {
       const elapsed = Date.now() - holdStartRef.current;
-      if (elapsed >= 1400) setHoldStage('Deep Heartbeat...');
+      const secs = (elapsed / 1000).toFixed(1);
+      setHoldStage(
+        elapsed >= 1400 ? `Deep Heartbeat · ${secs}s` : `Warm Heartbeat · ${secs}s`
+      );
+    }, 100);
+
+    pulseTimerRef.current = setInterval(() => {
       triggerHeartbeatTick();
       sendLivePulse();
     }, 620);
   };
 
   const handleTouchPressOut = () => {
+    if (!isHoldingRef.current) return;
+    isHoldingRef.current = false;
     if (pulseTimerRef.current) {
       clearInterval(pulseTimerRef.current);
       pulseTimerRef.current = null;
+    }
+    if (uiTimerRef.current) {
+      clearInterval(uiTimerRef.current);
+      uiTimerRef.current = null;
     }
     const elapsed = Math.max(150, Math.min(12000, Date.now() - holdStartRef.current));
     setHoldStage(null);
@@ -198,6 +218,7 @@ export const HomeTab: React.FC<{
   return (
     <ScrollView
       ref={scrollRef}
+      scrollEnabled={!holdStage}
       contentContainerStyle={[
         styles.scroll,
         keyboardHeight > 0 && { paddingBottom: Math.max(24, keyboardHeight - 72) },
@@ -258,10 +279,12 @@ export const HomeTab: React.FC<{
               },
             ]}
           />
-          <TouchableOpacity
-            activeOpacity={0.9}
-            onPressIn={handleTouchPressIn}
-            onPressOut={handleTouchPressOut}
+          <View
+            onStartShouldSetResponder={() => true}
+            onResponderTerminationRequest={() => false}
+            onResponderGrant={handleTouchPressIn}
+            onResponderRelease={handleTouchPressOut}
+            onResponderTerminate={handleTouchPressOut}
             style={[
               styles.pulsePad,
               {
@@ -271,7 +294,7 @@ export const HomeTab: React.FC<{
             ]}
           >
             <Ionicons name="heart" size={24} color={theme.primaryText} />
-          </TouchableOpacity>
+          </View>
         </View>
       </View>
 
