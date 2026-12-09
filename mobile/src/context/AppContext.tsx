@@ -237,6 +237,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     configureNotificationHandler(() => {
+      if (AppState.currentState === 'active') return true;
       const p = profileRef.current;
       const inCover = unlockStateRef.current !== 'sanctuary';
       const mutedByParents = Boolean(
@@ -863,6 +864,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [profile?.isPaired, profile?.roomId, profile?.notificationsEnabled]);
 
   const maybeNotifyPartnerEvent = useCallback((event: StealthNotificationEvent) => {
+    if (AppState.currentState === 'active') return;
     const p = profileRef.current;
     if (!p || p.notificationsEnabled === false) return;
     if (p.parentsAround && p.suppressWhenParentsAround !== false) return;
@@ -878,18 +880,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     }).catch(() => {});
   }, []);
 
+  const lastPartnerSqueezeAtRef = useRef<string | null>(null);
+
   const triggerSqueezeHaptic = useCallback(async (type: SqueezeType = 'squeeze') => {
     try {
       if (Platform.OS === 'android') {
         if (type === 'tap') {
           Vibration.vibrate(45);
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
         } else if (type === 'hug') {
           Vibration.vibrate([0, 180, 90, 240]);
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
         } else if (type === 'kiss') {
           Vibration.vibrate([0, 40, 70, 40, 70, 80]);
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 140);
         } else {
-          // Deep lub-dub heartbeat
+          // Deep lub-dub heartbeat (Vibration + Haptics fallback for OEMs that gate one or the other)
           Vibration.vibrate([0, 85, 95, 160, 260, 85, 95, 160]);
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 380);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 490);
         }
       } else {
         if (type === 'tap') {
@@ -1105,6 +1118,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           );
         } else if (recordType === 'squeeze' && data) {
           const inc = data as SqueezeState;
+          if (inc.lastAt && lastPartnerSqueezeAtRef.current === inc.lastAt) return;
+          if (inc.lastAt) lastPartnerSqueezeAtRef.current = inc.lastAt;
           const nextSqueeze: SqueezeState = { ...inc, lastFrom: 'partner' };
           setSqueeze(nextSqueeze);
           AsyncStorage.setItem(STORAGE_KEYS.SQUEEZE, JSON.stringify(nextSqueeze)).catch(() => {});
@@ -1175,6 +1190,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       fetchCloudRecords({ roomId, roomKeyB64: activeKey }).then((recs) => {
         const seen = new Set<string>();
         for (const r of recs) {
+          if (
+            (r.recordType === 'squeeze' || r.recordType === 'status_strip') &&
+            r.ownerId === userId
+          ) {
+            continue;
+          }
           if (seen.has(r.recordType)) continue;
           seen.add(r.recordType);
           if (r.recordType === 'cheat_sheet' && r.data) {
@@ -1187,6 +1208,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             setSavedLinks(r.data as SavedLinkItem[]);
           } else if (r.recordType === 'squeeze' && r.data && r.ownerId !== userId) {
             const inc = r.data as SqueezeState;
+            if (inc.lastAt && lastPartnerSqueezeAtRef.current === inc.lastAt) continue;
+            if (inc.lastAt) lastPartnerSqueezeAtRef.current = inc.lastAt;
             setSqueeze((prev) => {
               if (prev.lastAt === inc.lastAt && prev.lastFrom === 'partner') {
                 return prev;
