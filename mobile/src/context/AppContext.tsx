@@ -915,21 +915,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           const beatInterval = 620;
           const beats = Math.max(1, Math.round(clampedMs / beatInterval));
           if (Platform.OS === 'android') {
-            // Build exact-duration lub-dub Vibration pattern: [wait, lub, gap, dub, rest, ...]
+            // Pure Vibration.vibrate pattern (do NOT call Haptics.impactAsync on Android, as it cancels Vibration.vibrate!)
             const pattern: number[] = [0];
             for (let i = 0; i < beats; i++) {
-              pattern.push(95, 90, 165);
-              if (i < beats - 1) pattern.push(270);
+              pattern.push(130, 80, 220);
+              if (i < beats - 1) pattern.push(190);
             }
             Vibration.vibrate(pattern);
+            return;
           }
           for (let i = 0; i < beats; i++) {
             const offset = i * beatInterval;
             setTimeout(() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
               setTimeout(() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              }, 110);
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+              }, 130);
             }, offset);
           }
           return;
@@ -937,35 +938,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
         if (Platform.OS === 'android') {
           if (type === 'tap') {
-            Vibration.vibrate(45);
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            Vibration.vibrate(75);
           } else if (type === 'hug') {
-            Vibration.vibrate([0, 180, 90, 240]);
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
+            Vibration.vibrate([0, 220, 85, 280]);
           } else if (type === 'kiss') {
-            Vibration.vibrate([0, 40, 70, 40, 70, 80]);
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 140);
+            Vibration.vibrate([0, 65, 65, 65, 65, 110]);
           } else {
-            // Single live lub-dub heartbeat beat
-            Vibration.vibrate([0, 95, 90, 165]);
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
+            // Rich single lub-dub heartbeat beat (no Haptics call to avoid cancelling Vibration)
+            Vibration.vibrate([0, 130, 80, 220]);
           }
         } else {
           if (type === 'tap') {
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          } else if (type === 'hug') {
             await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          } else if (type === 'hug') {
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
             setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
           } else if (type === 'kiss') {
             await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 90);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 180);
+            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
           } else {
             await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
+            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 130);
           }
         }
       } catch {}
