@@ -391,14 +391,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         if (res) {
           cloudRoomId = res.roomId;
           cloudUserId = res.userId;
-          cloudPaired = true;
           await setSecureItem(SECURE_KEYS.IDENTITY_SK, res.secretKey);
           const unsealed = await fetchAndUnsealRoomKey({
             roomId: res.roomId,
             myUserId: res.userId,
             mySecretKeyB64: res.secretKey,
           });
-          if (unsealed) roomKey = unsealed;
+          if (unsealed) {
+            roomKey = unsealed;
+            cloudPaired = true;
+          }
         }
       }
     } catch {
@@ -544,6 +546,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     if (current.isPaired) return true;
     const sk = await getSecureItem(SECURE_KEYS.IDENTITY_SK);
     if (!sk) return false;
+
+    const unsealed = await fetchAndUnsealRoomKey({
+      roomId: current.roomId,
+      myUserId: current.userId,
+      mySecretKeyB64: sk,
+    });
+    if (unsealed) {
+      roomKeyRef.current = unsealed;
+      await setSecureItem(SECURE_KEYS.ROOM_KEY, unsealed);
+      const updated = { ...current, isPaired: true };
+      setProfile(updated);
+      AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(updated)).catch(
+        () => {}
+      );
+      return true;
+    }
+
     const sealed = await checkPartnerJoinedAndSealKey({
       roomId: current.roomId,
       myUserId: current.userId,
@@ -864,6 +883,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     const userId = profile?.userId;
     const roomKey = roomKeyRef.current;
     if (!roomId || !userId || !roomKey || unlockState !== 'sanctuary') return;
+
+    // Self-heal room key if partner sealed a key envelope after we joined
+    getSecureItem(SECURE_KEYS.IDENTITY_SK).then(async (sk) => {
+      if (!sk) return;
+      const unsealed = await fetchAndUnsealRoomKey({
+        roomId,
+        myUserId: userId,
+        mySecretKeyB64: sk,
+      }).catch(() => null);
+      if (unsealed && unsealed !== roomKeyRef.current) {
+        roomKeyRef.current = unsealed;
+        await setSecureItem(SECURE_KEYS.ROOM_KEY, unsealed);
+        const healedMsgs = await fetchCloudMessages({
+          roomId,
+          myUserId: userId,
+          roomKeyB64: unsealed,
+        });
+        if (healedMsgs.length > 0) {
+          setMessages((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            const merged = [...prev];
+            for (const cm of healedMsgs) {
+              if (!seen.has(cm.id)) merged.push(cm);
+            }
+            return merged;
+          });
+        }
+      }
+    });
 
     // Fetch any messages sent while disguised/offline
     fetchCloudMessages({ roomId, myUserId: userId, roomKeyB64: roomKey }).then(
