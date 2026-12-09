@@ -6,11 +6,6 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#F6F4F0"
-    },
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.aubade.app",
@@ -51,7 +46,18 @@
       "expo-local-authentication",
       "expo-notifications",
       "expo-audio",
-      "expo-video"
+      "expo-video",
+      "expo-font",
+      "expo-asset",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#F6F4F0"
+        }
+      ],
+      "expo-status-bar"
     ],
     "extra": {
       "eas": {
