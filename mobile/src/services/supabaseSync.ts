@@ -670,7 +670,9 @@ export async function syncEncryptedRecord(params: {
     | 'photo_drop'
     | 'meetup_list'
     | 'saved_links'
-    | 'wish_list';
+    | 'wish_list'
+    | 'album_items'
+    | 'albums';
   data: unknown;
   isPrivateToOwner?: boolean;
 }): Promise<void> {
@@ -695,6 +697,7 @@ export async function syncPushSettingsToCloud(params: {
   clearPushToken?: boolean;
   parentsAround?: boolean;
   disguiseTheme?: string;
+  stealthEnabled?: boolean;
 }): Promise<void> {
   await apiFetch(`/rooms/${params.roomId}/push-token`, {
     method: 'POST',
@@ -703,6 +706,7 @@ export async function syncPushSettingsToCloud(params: {
       clearPushToken: params.clearPushToken,
       parentsAround: params.parentsAround,
       disguiseTheme: params.disguiseTheme,
+      stealthEnabled: params.stealthEnabled,
     }),
   });
 }

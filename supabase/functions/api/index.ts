@@ -70,8 +70,18 @@ type StealthEvent = "message" | "heartbeat" | "click" | "daily_prompt";
 
 function getDiscreetPushCopy(
   event: StealthEvent,
-  disguiseTheme: string
+  disguiseTheme: string,
+  stealthEnabled: boolean
 ): { title: string; body: string } {
+  if (!stealthEnabled) {
+    const map: Record<StealthEvent, string> = {
+      message: "New encrypted message from your partner",
+      heartbeat: "Your partner sent you a heartbeat",
+      click: "Your partner shared a new moment",
+      daily_prompt: "Today’s couple question is ready",
+    };
+    return { title: "Aubade", body: map[event] };
+  }
   if (disguiseTheme === "notes") {
     const map: Record<StealthEvent, string> = {
       message: "Synced 1 quick note",
@@ -96,7 +106,7 @@ function getDiscreetPushCopy(
     click: "Board snapshot saved",
     daily_prompt: "Daily puzzle challenge ready",
   };
-  return { title: "Aubade", body: map[event] };
+  return { title: "2048", body: map[event] };
 }
 
 async function notifyPartnerDiscreetly(
@@ -110,8 +120,9 @@ async function notifyPartnerDiscreetly(
       push_token: string | null;
       disguise_theme: string;
       parents_around: boolean;
+      stealth_enabled: boolean;
     }>`
-      select push_token, disguise_theme, parents_around
+      select push_token, disguise_theme, parents_around, stealth_enabled
       from public.room_members
       where room_id = ${roomId}::uuid and user_id <> ${senderUserId}::uuid
       limit 1
@@ -119,7 +130,11 @@ async function notifyPartnerDiscreetly(
     const partner = res.rows[0];
     if (!partner?.push_token || partner.parents_around) return;
 
-    const { title, body } = getDiscreetPushCopy(event, partner.disguise_theme || "puzzle");
+    const { title, body } = getDiscreetPushCopy(
+      event,
+      partner.disguise_theme || "puzzle",
+      Boolean(partner.stealth_enabled)
+    );
     await fetch("https://exp.host/--/api/v2/push/send", {
       method: "POST",
       headers: {
@@ -340,7 +355,7 @@ Deno.serve(async (req) => {
     }
 
     if ((req.method === "POST" || req.method === "PATCH") && subPath === "/push-token") {
-      const { pushToken, clearPushToken, parentsAround, disguiseTheme } = await req.json();
+      const { pushToken, clearPushToken, parentsAround, disguiseTheme, stealthEnabled } = await req.json();
       await client.queryObject`
         update public.room_members
         set
@@ -349,7 +364,8 @@ Deno.serve(async (req) => {
             else coalesce(${pushToken ?? null}, push_token)
           end,
           parents_around = coalesce(${typeof parentsAround === "boolean" ? parentsAround : null}, parents_around),
-          disguise_theme = coalesce(${disguiseTheme ?? null}, disguise_theme)
+          disguise_theme = coalesce(${disguiseTheme ?? null}, disguise_theme),
+          stealth_enabled = coalesce(${typeof stealthEnabled === "boolean" ? stealthEnabled : null}, stealth_enabled)
         where room_id = ${roomId}::uuid and user_id = ${userId}::uuid
       `;
       return json({ ok: true });

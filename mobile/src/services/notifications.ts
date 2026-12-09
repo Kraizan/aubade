@@ -47,8 +47,22 @@ export function configureNotificationHandler(shouldSuppress: () => boolean) {
 export function getStealthNotificationCopy(
   event: StealthNotificationEvent,
   disguiseTheme: DisguiseTheme = 'puzzle',
-  stealthMode: NotificationStealthMode = 'disguised'
+  stealthMode: NotificationStealthMode = 'disguised',
+  stealthEnabled: boolean = false
 ): { title: string; body: string } {
+  if (!stealthEnabled) {
+    const standardMap: Record<StealthNotificationEvent, string> = {
+      message: 'New encrypted message from your partner',
+      heartbeat: 'Your partner sent you a heartbeat',
+      click: 'Your partner shared a new moment',
+      daily_prompt: 'Today’s couple question is ready',
+    };
+    return {
+      title: 'Aubade',
+      body: standardMap[event],
+    };
+  }
+
   if (stealthMode === 'minimal' || stealthMode === 'silent') {
     const minimalMap: Record<StealthNotificationEvent, string> = {
       message: '1 new update available',
@@ -88,7 +102,7 @@ export function getStealthNotificationCopy(
     click: 'Board snapshot saved',
     daily_prompt: 'Daily puzzle challenge ready',
   };
-  return { title: 'Aubade', body: puzzleMap[event] };
+  return { title: '2048', body: puzzleMap[event] };
 }
 
 export async function registerForPushNotificationsAsync(): Promise<string | null> {
@@ -134,13 +148,15 @@ export async function presentStealthNotification(params: {
   event: StealthNotificationEvent;
   disguiseTheme: DisguiseTheme;
   stealthMode: NotificationStealthMode;
+  stealthEnabled?: boolean;
   silent?: boolean;
 }): Promise<void> {
   if (Platform.OS === 'web') return;
   const { title, body } = getStealthNotificationCopy(
     params.event,
     params.disguiseTheme,
-    params.stealthMode
+    params.stealthMode,
+    Boolean(params.stealthEnabled)
   );
   const isSilent = params.silent || params.stealthMode === 'silent';
 

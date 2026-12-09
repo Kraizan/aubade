@@ -154,6 +154,9 @@ export interface PhotoDrop {
   id: string;
   sender: 'me' | 'partner';
   uri?: string;
+  storagePath?: string;
+  fileKey?: string;
+  fileNonce?: string;
   caption: string;
   createdAt: string;
   expiresAt?: string;

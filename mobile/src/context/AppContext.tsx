@@ -11,6 +11,7 @@ import { AppState, Platform, Vibration } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Haptics from 'expo-haptics';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
   AISensitivity,
   Album,
@@ -51,6 +52,7 @@ import {
   checkPartnerJoinedAndSealKey,
   createCloudCoupleRoom,
   deleteCloudRoom,
+  downloadAndDecryptMedia,
   fetchAndUnsealRoomKey,
   fetchCloudMessages,
   fetchCloudRecords,
@@ -646,13 +648,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         }).catch(() => {});
       }
       if (
-        (patch.parentsAround !== undefined || patch.disguiseTheme !== undefined) &&
+        (patch.parentsAround !== undefined ||
+          patch.disguiseTheme !== undefined ||
+          patch.stealthEnabled !== undefined) &&
         next.roomId
       ) {
         syncPushSettingsToCloud({
           roomId: next.roomId,
           parentsAround: next.parentsAround,
           disguiseTheme: next.disguiseTheme,
+          stealthEnabled: Boolean(next.stealthEnabled),
         }).catch(() => {});
       }
     },
@@ -845,6 +850,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         clearPushToken: true,
         parentsAround: profile.parentsAround,
         disguiseTheme: profile.disguiseTheme,
+        stealthEnabled: Boolean(profile.stealthEnabled),
       }).catch(() => {});
       return;
     }
@@ -856,12 +862,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         pushToken: token,
         parentsAround: profile.parentsAround,
         disguiseTheme: profile.disguiseTheme,
+        stealthEnabled: Boolean(profile.stealthEnabled),
       }).catch(() => {});
     });
     return () => {
       cancelled = true;
     };
-  }, [profile?.isPaired, profile?.roomId, profile?.notificationsEnabled]);
+  }, [
+    profile?.isPaired,
+    profile?.roomId,
+    profile?.notificationsEnabled,
+    profile?.stealthEnabled,
+  ]);
 
   const maybeNotifyPartnerEvent = useCallback((event: StealthNotificationEvent) => {
     if (AppState.currentState === 'active') return;
@@ -877,6 +889,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       event,
       disguiseTheme: p.disguiseTheme,
       stealthMode: p.notificationStealthMode ?? 'disguised',
+      stealthEnabled: Boolean(p.stealthEnabled),
     }).catch(() => {});
   }, []);
 
@@ -1135,11 +1148,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           if (inc.myAnswer) maybeNotifyPartnerEvent('daily_prompt');
         } else if (recordType === 'photo_drop' && data) {
           const inc = data as PhotoDrop;
-          setGlimpses((prev) => [
-            { ...inc, sender: 'partner' },
-            ...prev.filter((g) => g.id !== inc.id),
-          ]);
+          const resolveAndApply = async () => {
+            let resolvedUri = inc.uri;
+            if (
+              inc.storagePath &&
+              inc.fileKey &&
+              inc.fileNonce &&
+              (!resolvedUri || resolvedUri.startsWith('file://'))
+            ) {
+              const dec = await downloadAndDecryptMedia({
+                storagePath: inc.storagePath,
+                fileKeyB64: inc.fileKey,
+                fileNonceB64: inc.fileNonce,
+                mimeType: 'image/jpeg',
+              }).catch(() => null);
+              if (dec) resolvedUri = dec;
+            }
+            setGlimpses((prev) => {
+              const next = [
+                { ...inc, uri: resolvedUri, sender: 'partner' as const },
+                ...prev.filter((g) => g.id !== inc.id),
+              ];
+              AsyncStorage.setItem(STORAGE_KEYS.PHOTO_DROP, JSON.stringify(next)).catch(
+                () => {}
+              );
+              return next;
+            });
+          };
+          resolveAndApply();
           maybeNotifyPartnerEvent('click');
+        } else if (recordType === 'album_items' && Array.isArray(data)) {
+          const incoming = data as AlbumItem[];
+          const mergeAlbumItems = async () => {
+            const hydrated = await Promise.all(
+              incoming.map(async (it) => {
+                if (
+                  it.storagePath &&
+                  it.fileKey &&
+                  it.fileNonce &&
+                  (!it.localUri || it.localUri.startsWith('file://'))
+                ) {
+                  const dec = await downloadAndDecryptMedia({
+                    storagePath: it.storagePath,
+                    fileKeyB64: it.fileKey,
+                    fileNonceB64: it.fileNonce,
+                    mimeType: it.mimeType,
+                  }).catch(() => null);
+                  if (dec) return { ...it, localUri: dec, isCachedLocally: true };
+                }
+                return it;
+              })
+            );
+            setAlbumItems((prev) => {
+              const byId = new Map<string, AlbumItem>();
+              for (const p of prev) byId.set(p.id, p);
+              for (const h of hydrated) {
+                const existing = byId.get(h.id);
+                byId.set(h.id, {
+                  ...h,
+                  localUri: existing?.localUri?.startsWith('file://')
+                    ? existing.localUri
+                    : h.localUri ?? existing?.localUri,
+                });
+              }
+              const next = Array.from(byId.values());
+              AsyncStorage.setItem(STORAGE_KEYS.ALBUM_ITEMS, JSON.stringify(next)).catch(
+                () => {}
+              );
+              return next;
+            });
+          };
+          mergeAlbumItems();
+        } else if (recordType === 'albums' && Array.isArray(data)) {
+          const nextAlbums = data as Album[];
+          setAlbums(nextAlbums);
+          AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(nextAlbums)).catch(
+            () => {}
+          );
         } else if (recordType === 'meetup_list' && Array.isArray(data)) {
           setMeetupItems(data as MeetupItem[]);
         } else if (recordType === 'saved_links' && Array.isArray(data)) {
@@ -1191,7 +1276,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         const seen = new Set<string>();
         for (const r of recs) {
           if (
-            (r.recordType === 'squeeze' || r.recordType === 'status_strip') &&
+            (r.recordType === 'squeeze' ||
+              r.recordType === 'status_strip' ||
+              r.recordType === 'photo_drop') &&
             r.ownerId === userId
           ) {
             continue;
@@ -1206,6 +1293,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             setMeetupItems(r.data as MeetupItem[]);
           } else if (r.recordType === 'saved_links' && Array.isArray(r.data)) {
             setSavedLinks(r.data as SavedLinkItem[]);
+          } else if (r.recordType === 'albums' && Array.isArray(r.data)) {
+            const nextAlbums = r.data as Album[];
+            setAlbums(nextAlbums);
+            AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(nextAlbums)).catch(
+              () => {}
+            );
+          } else if (r.recordType === 'album_items' && Array.isArray(r.data)) {
+            const incoming = r.data as AlbumItem[];
+            Promise.all(
+              incoming.map(async (it) => {
+                if (
+                  it.storagePath &&
+                  it.fileKey &&
+                  it.fileNonce &&
+                  (!it.localUri || it.localUri.startsWith('file://'))
+                ) {
+                  const dec = await downloadAndDecryptMedia({
+                    storagePath: it.storagePath,
+                    fileKeyB64: it.fileKey,
+                    fileNonceB64: it.fileNonce,
+                    mimeType: it.mimeType,
+                  }).catch(() => null);
+                  if (dec) return { ...it, localUri: dec, isCachedLocally: true };
+                }
+                return it;
+              })
+            ).then((hydrated) => {
+              setAlbumItems((prev) => {
+                const byId = new Map<string, AlbumItem>();
+                for (const p of prev) byId.set(p.id, p);
+                for (const h of hydrated) {
+                  const existing = byId.get(h.id);
+                  byId.set(h.id, {
+                    ...h,
+                    localUri: existing?.localUri?.startsWith('file://')
+                      ? existing.localUri
+                      : h.localUri ?? existing?.localUri,
+                  });
+                }
+                const next = Array.from(byId.values());
+                AsyncStorage.setItem(
+                  STORAGE_KEYS.ALBUM_ITEMS,
+                  JSON.stringify(next)
+                ).catch(() => {});
+                return next;
+              });
+            });
+          } else if (r.recordType === 'photo_drop' && r.data && r.ownerId !== userId) {
+            const inc = r.data as PhotoDrop;
+            (async () => {
+              let resolvedUri = inc.uri;
+              if (
+                inc.storagePath &&
+                inc.fileKey &&
+                inc.fileNonce &&
+                (!resolvedUri || resolvedUri.startsWith('file://'))
+              ) {
+                const dec = await downloadAndDecryptMedia({
+                  storagePath: inc.storagePath,
+                  fileKeyB64: inc.fileKey,
+                  fileNonceB64: inc.fileNonce,
+                  mimeType: 'image/jpeg',
+                }).catch(() => null);
+                if (dec) resolvedUri = dec;
+              }
+              setGlimpses((prev) => {
+                const existing = prev.find((g) => g.id === inc.id);
+                if (
+                  existing &&
+                  existing.uri &&
+                  !existing.uri.startsWith('file://') &&
+                  existing.reaction === inc.reaction &&
+                  existing.savedToAlbum === inc.savedToAlbum
+                ) {
+                  return prev;
+                }
+                const next = [
+                  { ...inc, uri: resolvedUri, sender: 'partner' as const },
+                  ...prev.filter((g) => g.id !== inc.id),
+                ];
+                AsyncStorage.setItem(STORAGE_KEYS.PHOTO_DROP, JSON.stringify(next)).catch(
+                  () => {}
+                );
+                return next;
+              });
+            })();
           } else if (r.recordType === 'squeeze' && r.data && r.ownerId !== userId) {
             const inc = r.data as SqueezeState;
             if (inc.lastAt && lastPartnerSqueezeAtRef.current === inc.lastAt) continue;
@@ -1770,12 +1943,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       return next;
     });
     if (profile?.roomId && profile?.userId && roomKeyRef.current) {
+      let cloudItem = item;
+      try {
+        const rawBase64 = uri.startsWith('data:')
+          ? uri.split(',')[1] || ''
+          : await FileSystem.readAsStringAsync(uri, {
+              encoding: FileSystem.EncodingType.Base64,
+            });
+        if (rawBase64) {
+          const uploaded = await uploadEncryptedMediaToSupabase({
+            roomId: profile.roomId,
+            albumId: 'alb-fav',
+            uploaderId: profile.userId,
+            roomKeyB64: roomKeyRef.current,
+            rawBase64,
+            mimeType: 'image/jpeg',
+            caption: item.caption,
+          });
+          if (uploaded?.storagePath && uploaded.fileKey && uploaded.fileNonce) {
+            cloudItem = {
+              ...item,
+              storagePath: uploaded.storagePath,
+              fileKey: uploaded.fileKey,
+              fileNonce: uploaded.fileNonce,
+            };
+            setGlimpses((prev) => {
+              const next = prev.map((g) => (g.id === item.id ? cloudItem : g));
+              AsyncStorage.setItem(STORAGE_KEYS.PHOTO_DROP, JSON.stringify(next)).catch(
+                () => {}
+              );
+              return next;
+            });
+          }
+        }
+      } catch {
+        // Fallback to syncing metadata if file read/upload fails
+      }
       syncEncryptedRecord({
         roomId: profile.roomId,
         ownerId: profile.userId,
         roomKeyB64: roomKeyRef.current,
         recordType: 'photo_drop',
-        data: item,
+        data: cloudItem,
       }).catch(() => {});
     }
   }, [profile?.roomId, profile?.userId]);
@@ -1821,6 +2030,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         accentColor: '#D93B65',
         isCachedLocally: true,
         localUri: target.uri,
+        storagePath: target.storagePath,
+        fileKey: target.fileKey,
+        fileNonce: target.fileNonce,
       };
       const nextItems = [newAlbumItem, ...albumItems];
       const nextAlbums = albums.map((a) =>
@@ -1838,8 +2050,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(nextAlbums)),
         AsyncStorage.setItem(STORAGE_KEYS.PHOTO_DROP, JSON.stringify(nextGlimpses)),
       ]);
+      if (profile?.roomId && profile?.userId && roomKeyRef.current) {
+        syncEncryptedRecord({
+          roomId: profile.roomId,
+          ownerId: profile.userId,
+          roomKeyB64: roomKeyRef.current,
+          recordType: 'album_items',
+          data: nextItems.map(({ localUri, ...rest }) =>
+            localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+          ),
+        }).catch(() => {});
+        syncEncryptedRecord({
+          roomId: profile.roomId,
+          ownerId: profile.userId,
+          roomKeyB64: roomKeyRef.current,
+          recordType: 'albums',
+          data: nextAlbums,
+        }).catch(() => {});
+      }
     },
-    [glimpses, albumItems, albums]
+    [glimpses, albumItems, albums, profile?.roomId, profile?.userId]
   );
 
   const deleteGlimpse = useCallback(
