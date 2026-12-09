@@ -97,8 +97,14 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                   onClose();
                 }}
               >
-                <Ionicons name="copy-outline" size={18} color={theme.text} />
-                <Text style={[styles.sheetActionText, { color: theme.text }]}>Copy</Text>
+                <Ionicons
+                  name={Platform.OS === 'web' ? 'copy-outline' : 'share-outline'}
+                  size={18}
+                  color={theme.text}
+                />
+                <Text style={[styles.sheetActionText, { color: theme.text }]}>
+                  {Platform.OS === 'web' ? 'Copy' : 'Share'}
+                </Text>
               </TouchableOpacity>
             )}
 

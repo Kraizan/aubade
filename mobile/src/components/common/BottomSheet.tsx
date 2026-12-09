@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
+  Animated,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -32,6 +34,45 @@ export const BottomSheet: React.FC<Props> = ({
   maxHeight = '86%',
   children,
 }) => {
+  const translateY = useRef(new Animated.Value(0)).current;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (visible) {
+      translateY.setValue(0);
+    }
+  }, [visible, translateY]);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) =>
+        g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+      onPanResponderMove: (_, g) => {
+        if (g.dy > 0) {
+          translateY.setValue(g.dy);
+        }
+      },
+      onPanResponderRelease: (_, g) => {
+        if (g.dy > 80 || g.vy > 0.65) {
+          Animated.timing(translateY, {
+            toValue: 420,
+            duration: 160,
+            useNativeDriver: true,
+          }).start(() => {
+            onCloseRef.current();
+          });
+        } else {
+          Animated.spring(translateY, {
+            toValue: 0,
+            useNativeDriver: true,
+            bounciness: 6,
+          }).start();
+        }
+      },
+    })
+  ).current;
+
   return (
     <Modal
       visible={visible}
@@ -45,7 +86,13 @@ export const BottomSheet: React.FC<Props> = ({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <Pressable style={styles.backdrop} onPress={onClose} />
-        <View style={[styles.sheet, { backgroundColor: theme.surface, maxHeight }]}>
+        <Animated.View
+          {...panResponder.panHandlers}
+          style={[
+            styles.sheet,
+            { backgroundColor: theme.surface, maxHeight, transform: [{ translateY }] },
+          ]}
+        >
           <View style={styles.handleWrap}>
             <View style={[styles.handle, { backgroundColor: theme.divider }]} />
           </View>
@@ -68,7 +115,7 @@ export const BottomSheet: React.FC<Props> = ({
           </View>
 
           {children}
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );

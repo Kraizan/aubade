@@ -1826,7 +1826,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       setMessages((prev) => {
         const next = prev.map((m) => {
           if (m.id !== messageId) return m;
-          if (m.reaction) {
+          if (m.reaction === emoji) {
             const { reaction: _removed, ...rest } = m;
             updatedMsg = rest;
             return rest;

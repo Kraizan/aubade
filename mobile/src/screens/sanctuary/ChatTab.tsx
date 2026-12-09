@@ -519,6 +519,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({
               onTogglePlayVoice={togglePlayVoice}
               onToggleReaction={toggleMessageReaction}
               onPreviewImage={setPreviewClick}
+              onSwipeReply={(msg) => setReplyingTo(msg)}
             />
           );
         }}

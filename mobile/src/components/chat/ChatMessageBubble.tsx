@@ -1,6 +1,15 @@
-import React from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useRef } from 'react';
+import {
+  Animated,
+  Image,
+  PanResponder,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { AlbumItem, ChatMessage, PhotoDrop } from '../../types/app';
 import { CoupleTheme } from '../../theme/coupleTheme';
 
@@ -29,6 +38,7 @@ interface ChatMessageBubbleProps {
   onTogglePlayVoice: (id: string, audioUri?: string) => void;
   onToggleReaction: (id: string, emoji: string) => void;
   onPreviewImage: (preview: { uri: string; caption: string }) => void;
+  onSwipeReply: (msg: ChatMessage) => void;
 }
 
 export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
@@ -50,8 +60,59 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
     onTogglePlayVoice,
     onToggleReaction,
     onPreviewImage,
+    onSwipeReply,
   }) => {
     const isMe = item.sender === 'me';
+    const swipeX = useRef(new Animated.Value(0)).current;
+    const triggeredRef = useRef(false);
+    const onSwipeReplyRef = useRef(onSwipeReply);
+    onSwipeReplyRef.current = onSwipeReply;
+    const itemRef = useRef(item);
+    itemRef.current = item;
+
+    const panResponder = useRef(
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) =>
+          g.dx > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+        onPanResponderMove: (_, g) => {
+          if (g.dx > 0) {
+            const clamped = Math.min(68, g.dx);
+            swipeX.setValue(clamped);
+            if (clamped >= 44 && !triggeredRef.current) {
+              triggeredRef.current = true;
+              Haptics.selectionAsync().catch(() => {});
+            } else if (clamped < 44) {
+              triggeredRef.current = false;
+            }
+          }
+        },
+        onPanResponderRelease: (_, g) => {
+          const shouldReply = g.dx >= 44;
+          triggeredRef.current = false;
+          Animated.spring(swipeX, {
+            toValue: 0,
+            useNativeDriver: true,
+            bounciness: 8,
+          }).start();
+          if (shouldReply) {
+            onSwipeReplyRef.current(itemRef.current);
+          }
+        },
+        onPanResponderTerminate: () => {
+          triggeredRef.current = false;
+          Animated.spring(swipeX, {
+            toValue: 0,
+            useNativeDriver: true,
+          }).start();
+        },
+      })
+    ).current;
+
+    const replyIconOpacity = swipeX.interpolate({
+      inputRange: [10, 44],
+      outputRange: [0, 1],
+      extrapolate: 'clamp',
+    });
 
     return (
       <View>
@@ -62,12 +123,22 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
             </Text>
           </View>
         )}
-        <View
+        <Animated.View
+          {...panResponder.panHandlers}
           style={[
             isMe ? styles.msgWrapMe : styles.msgWrapPartner,
-            { marginBottom: isGroupEnd ? 8 : 2 },
+            { marginBottom: isGroupEnd ? 8 : 2, transform: [{ translateX: swipeX }] },
           ]}
         >
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.swipeReplyHint,
+              { opacity: replyIconOpacity, backgroundColor: theme.surfaceAlt },
+            ]}
+          >
+            <Ionicons name="arrow-undo-outline" size={14} color={theme.primary} />
+          </Animated.View>
           <TouchableOpacity
             activeOpacity={0.9}
             onPress={onPressBubble}
@@ -343,7 +414,10 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
                 </Text>
               </View>
             ) : (
-              <Text style={[styles.msgText, { color: isMe ? theme.bubbleMeText : theme.bubblePartnerText }]}>
+              <Text
+                selectable
+                style={[styles.msgText, { color: isMe ? theme.bubbleMeText : theme.bubblePartnerText }]}
+              >
                 {item.text}
               </Text>
             )}
@@ -369,7 +443,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
               </TouchableOpacity>
             )}
           </TouchableOpacity>
-        </View>
+        </Animated.View>
       </View>
     );
   }
@@ -380,6 +454,17 @@ const styles = StyleSheet.create({
   dateDividerText: { fontSize: 10, fontWeight: '700', letterSpacing: 1.4 },
   msgWrapMe: { alignItems: 'flex-end', gap: 4 },
   msgWrapPartner: { alignItems: 'flex-start', gap: 4 },
+  swipeReplyHint: {
+    position: 'absolute',
+    left: -34,
+    top: '50%',
+    marginTop: -13,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   bubble: {
     maxWidth: '80%',
     paddingHorizontal: 15,
