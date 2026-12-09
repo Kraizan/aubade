@@ -274,6 +274,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           countToday: 3,
         }
       : {
+          lastFrom: 'me',
+          lastType: 'squeeze',
+          lastAt: '',
           countToday: 0,
         }
   );
@@ -2171,7 +2174,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setSavedLinks([]);
     setWishList([]);
     setPromptHistory([]);
-    setSqueeze({ countToday: 0 });
+    setSqueeze({
+      lastFrom: 'me',
+      lastType: 'squeeze',
+      lastAt: '',
+      countToday: 0,
+    });
     setDailyQuestion({ index: 0, prompt: DAILY_PROMPTS[0] });
     setUnlockState('onboarding');
   }, []);
