@@ -15,9 +15,18 @@ import { SettingsTab } from './SettingsTab';
 type TabId = 'home' | 'chat' | 'albums' | 'dates';
 
 export const SanctuaryShell: React.FC = () => {
-  const { profile, updateProfile, switchDevPartnerPerspective } = useApp();
+  const {
+    profile,
+    updateProfile,
+    switchDevPartnerPerspective,
+    setActiveSanctuaryTab,
+  } = useApp();
   const [tab, setTab] = useState<TabId>('home');
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    setActiveSanctuaryTab(settingsOpen ? 'home' : tab);
+  }, [tab, settingsOpen, setActiveSanctuaryTab]);
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
   const [pendingChatQuote, setPendingChatQuote] = useState<{
     id: string;

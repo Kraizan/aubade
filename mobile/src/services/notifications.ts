@@ -16,13 +16,18 @@ let handlerConfigured = false;
  * Notifications are suppressed when the user is on the cover screen
  * or has "Family nearby" enabled, so nothing ever pops up unexpectedly.
  */
-export function configureNotificationHandler(shouldSuppress: () => boolean) {
+export function configureNotificationHandler(
+  shouldSuppress: (event?: string) => boolean
+) {
   if (handlerConfigured) return;
   handlerConfigured = true;
 
   Notifications.setNotificationHandler({
-    handleNotification: async () => {
-      if (shouldSuppress()) {
+    handleNotification: async (notification) => {
+      const event = notification.request.content.data?.event as
+        | string
+        | undefined;
+      if (shouldSuppress(event)) {
         return {
           shouldShowBanner: false,
           shouldShowList: false,

@@ -165,6 +165,7 @@ interface AppContextValue {
   toggleMessageReaction: (messageId: string, emoji: string) => Promise<void>;
   sendSqueeze: (type?: SqueezeType, durationMs?: number) => Promise<void>;
   sendLivePulse: () => void;
+  setActiveSanctuaryTab: (tab: 'home' | 'chat' | 'albums' | 'dates') => void;
   answerDailyQuestion: (answer: string) => Promise<void>;
   nextDailyQuestion: () => Promise<void>;
   sendPhotoDrop: (uri: string, caption?: string) => Promise<void>;
@@ -236,18 +237,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const unlockStateRef = useRef<UnlockState>('sanctuary');
   const profileRef = useRef<UserProfile | null>(null);
+  const activeSanctuaryTabRef = useRef<'home' | 'chat' | 'albums' | 'dates'>('home');
   unlockStateRef.current = unlockState;
   profileRef.current = profile;
 
+  const setActiveSanctuaryTab = useCallback(
+    (tab: 'home' | 'chat' | 'albums' | 'dates') => {
+      activeSanctuaryTabRef.current = tab;
+    },
+    []
+  );
+
   useEffect(() => {
-    configureNotificationHandler(() => {
-      if (AppState.currentState === 'active') return true;
+    configureNotificationHandler((event) => {
       const p = profileRef.current;
       const inCover = unlockStateRef.current !== 'sanctuary';
       const mutedByParents = Boolean(
         p?.parentsAround && p?.suppressWhenParentsAround !== false
       );
-      return inCover || mutedByParents || p?.notificationsEnabled === false;
+      if (inCover || mutedByParents || p?.notificationsEnabled === false) {
+        return true;
+      }
+      if (AppState.currentState === 'active') {
+        if (event === 'message' && activeSanctuaryTabRef.current !== 'chat') {
+          return false;
+        }
+        return true;
+      }
+      return false;
     });
   }, []);
   const initialDefaults = useMemo(() => getInitialWorkspaceDefaults(__DEV__), []);
@@ -878,7 +895,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   ]);
 
   const maybeNotifyPartnerEvent = useCallback((event: StealthNotificationEvent) => {
-    if (AppState.currentState === 'active') return;
+    if (AppState.currentState === 'active') {
+      if (!(event === 'message' && activeSanctuaryTabRef.current !== 'chat')) {
+        return;
+      }
+    }
     const p = profileRef.current;
     if (!p || p.notificationsEnabled === false) return;
     if (p.parentsAround && p.suppressWhenParentsAround !== false) return;
@@ -2737,6 +2758,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       toggleMessageReaction,
       sendSqueeze,
       sendLivePulse,
+      setActiveSanctuaryTab,
       answerDailyQuestion,
       nextDailyQuestion,
       sendPhotoDrop,
@@ -2809,6 +2831,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       toggleMessageReaction,
       sendSqueeze,
       sendLivePulse,
+      setActiveSanctuaryTab,
       answerDailyQuestion,
       nextDailyQuestion,
       sendPhotoDrop,
