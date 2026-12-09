@@ -14,6 +14,7 @@ alter table public.encrypted_records
       'daily_q',
       'photo_drop',
       'meetup_list',
-      'saved_links'
+      'saved_links',
+      'wish_list'
     )
   );

@@ -1022,8 +1022,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           );
         } else if (recordType === 'squeeze' && data) {
           const inc = data as SqueezeState;
-          setSqueeze({ ...inc, lastFrom: 'partner' });
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+          const nextSqueeze: SqueezeState = { ...inc, lastFrom: 'partner' };
+          setSqueeze(nextSqueeze);
+          AsyncStorage.setItem(STORAGE_KEYS.SQUEEZE, JSON.stringify(nextSqueeze)).catch(() => {});
+          triggerSqueezeHaptic(inc.lastType ?? 'squeeze');
           maybeNotifyPartnerEvent('heartbeat');
         } else if (recordType === 'daily_q' && data) {
           const inc = data as { index: number; prompt: string; myAnswer?: string };
@@ -1343,38 +1345,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [profile?.roomId]
   );
 
+  const triggerSqueezeHaptic = useCallback(async (type: SqueezeType = 'squeeze') => {
+    try {
+      if (Platform.OS === 'android') {
+        if (type === 'tap') {
+          Vibration.vibrate(45);
+        } else if (type === 'hug') {
+          Vibration.vibrate([0, 180, 90, 240]);
+        } else if (type === 'kiss') {
+          Vibration.vibrate([0, 40, 70, 40, 70, 80]);
+        } else {
+          // Deep lub-dub heartbeat
+          Vibration.vibrate([0, 85, 95, 160, 260, 85, 95, 160]);
+        }
+      } else {
+        if (type === 'tap') {
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        } else if (type === 'hug') {
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
+        } else if (type === 'kiss') {
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 90);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 180);
+        } else {
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 380);
+          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 490);
+        }
+      }
+    } catch {}
+  }, []);
+
   const sendSqueeze = useCallback(
     async (type: SqueezeType = 'squeeze') => {
-      try {
-        if (Platform.OS === 'android') {
-          if (type === 'tap') {
-            Vibration.vibrate(45);
-          } else if (type === 'hug') {
-            Vibration.vibrate([0, 180, 90, 240]);
-          } else if (type === 'kiss') {
-            Vibration.vibrate([0, 40, 70, 40, 70, 80]);
-          } else {
-            // Deep lub-dub heartbeat
-            Vibration.vibrate([0, 85, 95, 160, 260, 85, 95, 160]);
-          }
-        } else {
-          if (type === 'tap') {
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          } else if (type === 'hug') {
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
-          } else if (type === 'kiss') {
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 90);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 180);
-          } else {
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 380);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 490);
-          }
-        }
-      } catch {}
+      await triggerSqueezeHaptic(type);
       const next: SqueezeState = {
         lastFrom: 'me',
         lastType: type,
