@@ -127,6 +127,7 @@ interface AppContextValue {
   savedLinks: SavedLinkItem[];
   wishList: WishItem[];
   completeOnboarding: (payload: OnboardingPayload) => Promise<void>;
+  checkPairingStatus: () => Promise<boolean>;
   verifyPin: (pin: string) => Promise<'sanctuary' | 'decoy' | 'invalid'>;
   tryBiometricUnlock: () => Promise<boolean>;
   lockToDisguise: () => void;
@@ -523,6 +524,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
     // Seal into the disguise if stealth is enabled; otherwise enter Aubade directly
     setUnlockState(payload.stealthEnabled ? 'disguised' : 'sanctuary');
+  }, []);
+
+  const checkPairingStatus = useCallback(async (): Promise<boolean> => {
+    const current = profileRef.current;
+    const roomKey = roomKeyRef.current;
+    if (!current?.roomId || !current?.userId || !roomKey) return false;
+    if (current.isPaired) return true;
+    const sk = await getSecureItem(SECURE_KEYS.IDENTITY_SK);
+    if (!sk) return false;
+    const sealed = await checkPartnerJoinedAndSealKey({
+      roomId: current.roomId,
+      myUserId: current.userId,
+      mySecretKeyB64: sk,
+      roomMasterKeyB64: roomKey,
+    });
+    if (sealed) {
+      const updated = { ...current, isPaired: true };
+      setProfile(updated);
+      AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(updated)).catch(
+        () => {}
+      );
+      return true;
+    }
+    return false;
   }, []);
 
   const verifyPin = useCallback(
@@ -2202,6 +2227,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       savedLinks,
       wishList,
       completeOnboarding,
+      checkPairingStatus,
       verifyPin,
       tryBiometricUnlock,
       lockToDisguise,
@@ -2272,6 +2298,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       savedLinks,
       wishList,
       completeOnboarding,
+      checkPairingStatus,
       verifyPin,
       tryBiometricUnlock,
       lockToDisguise,

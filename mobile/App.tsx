@@ -8,6 +8,7 @@ import { PuzzleDisguise } from './src/screens/disguise/PuzzleDisguise';
 import { StudyDisguise } from './src/screens/disguise/StudyDisguise';
 import { NotesDisguise } from './src/screens/disguise/NotesDisguise';
 import { DecoySafeScreen } from './src/screens/DecoySafeScreen';
+import { WaitingForPartnerScreen } from './src/screens/WaitingForPartnerScreen';
 import { SanctuaryShell } from './src/screens/sanctuary/SanctuaryShell';
 
 const RootRouter: React.FC = () => {
@@ -56,6 +57,9 @@ const RootRouter: React.FC = () => {
     }
 
     if (unlockState === 'sanctuary') {
+      if (!__DEV__ && !profile?.isPaired) {
+        return <WaitingForPartnerScreen />;
+      }
       return (
         <View style={styles.root}>
           <SanctuaryShell />
