@@ -15,9 +15,8 @@ import { UserProfile } from '../../types/app';
 
 const PRESET_STATUSES = [
   { label: 'Free', icon: 'sparkles-outline' as const },
-  { label: 'Studying', icon: 'book-outline' as const },
+  { label: 'Busy', icon: 'time-outline' as const },
   { label: 'Family nearby', icon: 'people-outline' as const },
-  { label: 'Safe & home', icon: 'home-outline' as const },
   { label: 'Miss you', icon: 'heart-outline' as const },
 ];
 
@@ -56,38 +55,14 @@ export const CoupleConnectionCard: React.FC<CoupleConnectionCardProps> = ({
     setAddingCustomStatus(false);
   };
 
-  const hiddenPresets = profile.hiddenPresetStatuses ?? [];
-  const visiblePresets = PRESET_STATUSES.filter(
-    (s) => !hiddenPresets.includes(s.label)
-  );
   const customStatuses = profile.customStatuses ?? [];
 
   const handleRemoveCustomStatus = async (label: string) => {
     Haptics.selectionAsync().catch(() => {});
     const nextCustom = customStatuses.filter((s) => s !== label);
-    const fallbackMood =
-      nextCustom[0] ?? visiblePresets[0]?.label ?? '';
     await onUpdateProfile({
       customStatuses: nextCustom,
-      ...(profile.myMood === label ? { myMood: fallbackMood } : {}),
-    });
-  };
-
-  const handleRemovePresetStatus = async (label: string) => {
-    Haptics.selectionAsync().catch(() => {});
-    const nextHidden = hiddenPresets.includes(label)
-      ? hiddenPresets
-      : [...hiddenPresets, label];
-    const remainingPresets = PRESET_STATUSES.filter(
-      (s) => !nextHidden.includes(s.label)
-    );
-    const fallbackMood =
-      customStatuses[0] ?? remainingPresets[0]?.label ?? '';
-    await onUpdateProfile({
-      hiddenPresetStatuses: nextHidden,
-      ...(profile.myMood === label
-        ? { myMood: fallbackMood, parentsAround: fallbackMood === 'Family nearby' }
-        : {}),
+      ...(profile.myMood === label ? { myMood: '' } : {}),
     });
   };
 
@@ -212,10 +187,10 @@ export const CoupleConnectionCard: React.FC<CoupleConnectionCardProps> = ({
                 </View>
               );
             })}
-            {visiblePresets.map(({ label, icon }) => {
+            {PRESET_STATUSES.map(({ label, icon }) => {
               const active = profile.myMood === label;
               return (
-                <View
+                <TouchableOpacity
                   key={label}
                   style={[
                     styles.statusPill,
@@ -224,42 +199,28 @@ export const CoupleConnectionCard: React.FC<CoupleConnectionCardProps> = ({
                       borderColor: active ? theme.primary : 'transparent',
                     },
                   ]}
+                  onPress={() => {
+                    onUpdateProfile({
+                      myMood: label,
+                      parentsAround: label === 'Family nearby',
+                    });
+                    setStatusPickerOpen(false);
+                  }}
                 >
-                  <TouchableOpacity
-                    style={styles.statusPillTap}
-                    onPress={() => {
-                      onUpdateProfile({
-                        myMood: label,
-                        parentsAround: label === 'Family nearby',
-                      });
-                      setStatusPickerOpen(false);
-                    }}
+                  <Ionicons
+                    name={icon}
+                    size={13}
+                    color={active ? theme.primaryText : theme.textMuted}
+                  />
+                  <Text
+                    style={[
+                      styles.statusPillText,
+                      { color: active ? theme.primaryText : theme.text },
+                    ]}
                   >
-                    <Ionicons
-                      name={icon}
-                      size={13}
-                      color={active ? theme.primaryText : theme.textMuted}
-                    />
-                    <Text
-                      style={[
-                        styles.statusPillText,
-                        { color: active ? theme.primaryText : theme.text },
-                      ]}
-                    >
-                      {label}
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
-                    onPress={() => handleRemovePresetStatus(label)}
-                  >
-                    <Ionicons
-                      name="close"
-                      size={12}
-                      color={active ? theme.primaryText : theme.textMuted}
-                    />
-                  </TouchableOpacity>
-                </View>
+                    {label}
+                  </Text>
+                </TouchableOpacity>
               );
             })}
             <TouchableOpacity
