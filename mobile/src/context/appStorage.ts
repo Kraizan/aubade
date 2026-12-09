@@ -88,12 +88,29 @@ export async function loadWorkspaceFromStorage(
   let messages: ChatMessage[] = [];
   if (ms) {
     const rawMsgs: ChatMessage[] = JSON.parse(ms);
-    messages = roomKey
-      ? rawMsgs.map((m) => ({
-          ...m,
-          text: decryptWithRoomKey(m.ciphertext, m.nonce, roomKey) ?? m.text,
-        }))
-      : rawMsgs;
+    const unwrapMessageText = (raw: string): string => {
+      const trimmed = raw.trim();
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && typeof parsed.text === 'string') {
+            return parsed.text;
+          }
+        } catch {
+          // Regular text that happens to look like braces
+        }
+      }
+      return raw;
+    };
+    messages = rawMsgs.map((m) => {
+      const decrypted = roomKey
+        ? decryptWithRoomKey(m.ciphertext, m.nonce, roomKey)
+        : null;
+      return {
+        ...m,
+        text: unwrapMessageText(decrypted ?? m.text),
+      };
+    });
   }
 
   let glimpses: PhotoDrop[] | null = null;
