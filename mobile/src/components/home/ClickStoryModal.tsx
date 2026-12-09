@@ -91,6 +91,12 @@ export const ClickStoryModal: React.FC<ClickStoryModalProps> = ({
     }
   };
 
+  const goToIndex = (next: number) => {
+    if (next < 0 || next >= glimpses.length || next === index) return;
+    onChangeIndex(next);
+    listRef.current?.scrollToIndex({ index: next, animated: true });
+  };
+
   return (
     <Modal
       visible={visible}
@@ -174,6 +180,20 @@ export const ClickStoryModal: React.FC<ClickStoryModalProps> = ({
               </View>
             )}
           />
+          {glimpses.length > 1 && (
+            <>
+              <TouchableOpacity
+                activeOpacity={1}
+                style={styles.navZoneLeft}
+                onPress={() => goToIndex(index - 1)}
+              />
+              <TouchableOpacity
+                activeOpacity={1}
+                style={styles.navZoneRight}
+                onPress={() => goToIndex(index + 1)}
+              />
+            </>
+          )}
         </View>
 
         <View style={styles.footer}>
@@ -367,6 +387,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   body: { flex: 1 },
+  navZoneLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: '32%',
+  },
+  navZoneRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: '32%',
+  },
   page: {
     width: SCREEN_W,
     flex: 1,
