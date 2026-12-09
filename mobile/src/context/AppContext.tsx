@@ -287,7 +287,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         if (savedProfile) {
           const w = await loadWorkspaceFromStorage(savedProfile, savedKey);
           setProfile(w.profile);
-          setUnlockState('sanctuary');
+          setUnlockState(__DEV__ ? 'sanctuary' : 'disguised');
           setCheatSheet(w.cheatSheet);
           setDates(w.dates);
           setMessages(w.messages);
@@ -328,7 +328,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           }
           if (w.wishList) setWishList(w.wishList);
           if (w.promptHistory) setPromptHistory(w.promptHistory);
-        } else {
+        } else if (__DEV__) {
           const roomKey = generateRoomMasterKey();
           roomKeyRef.current = roomKey;
           await setSecureItem(SECURE_KEYS.ROOM_KEY, roomKey);
@@ -340,6 +340,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           setMessages(starter.messages);
           setGiftIdeas(starter.giftIdeas);
           setUnlockState('sanctuary');
+        } else {
+          setUnlockState('onboarding');
         }
       } finally {
         setIsReady(true);
