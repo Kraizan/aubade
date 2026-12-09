@@ -1318,7 +1318,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           ) {
             continue;
           }
-          if (r.recordType !== 'photo_drop') {
+          if (r.recordType !== 'photo_drop' && r.recordType !== 'album_items') {
             if (seen.has(r.recordType)) continue;
             seen.add(r.recordType);
           }
@@ -2415,8 +2415,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         AsyncStorage.setItem(STORAGE_KEYS.ALBUM_ITEMS, JSON.stringify(nextItems)),
         AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(nextAlbums)),
       ]);
+      if (profile?.roomId && profile?.userId && roomKeyRef.current) {
+        syncEncryptedRecord({
+          roomId: profile.roomId,
+          ownerId: profile.userId,
+          roomKeyB64: roomKeyRef.current,
+          recordType: 'album_items',
+          data: nextItems.map(({ localUri, ...rest }) =>
+            localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+          ),
+        }).catch(() => {});
+        syncEncryptedRecord({
+          roomId: profile.roomId,
+          ownerId: profile.userId,
+          roomKeyB64: roomKeyRef.current,
+          recordType: 'albums',
+          data: nextAlbums,
+        }).catch(() => {});
+      }
     },
-    [albumItems, albums]
+    [albumItems, albums, profile?.roomId, profile?.userId]
   );
 
   const addAlbumVoiceNote = useCallback(
@@ -2538,6 +2556,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         AsyncStorage.setItem(STORAGE_KEYS.ALBUM_ITEMS, JSON.stringify(nextItems)),
         AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(nextAlbums)),
       ]);
+      if (profile?.roomId && profile?.userId && roomKeyRef.current) {
+        syncEncryptedRecord({
+          roomId: profile.roomId,
+          ownerId: profile.userId,
+          roomKeyB64: roomKeyRef.current,
+          recordType: 'album_items',
+          data: nextItems.map(({ localUri, ...rest }) =>
+            localUri?.startsWith('data:') ? { ...rest, localUri } : rest
+          ),
+        }).catch(() => {});
+        syncEncryptedRecord({
+          roomId: profile.roomId,
+          ownerId: profile.userId,
+          roomKeyB64: roomKeyRef.current,
+          recordType: 'albums',
+          data: nextAlbums,
+        }).catch(() => {});
+      }
     },
     [albumItems, albums, profile?.roomId, profile?.userId]
   );
