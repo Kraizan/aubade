@@ -450,9 +450,14 @@ export async function uploadEncryptedMediaToSupabase(params: {
   const fileId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const storagePath = `${params.roomId}/${fileId}.enc`;
 
+  const arrayBuf = encryptedBytes.buffer.slice(
+    encryptedBytes.byteOffset,
+    encryptedBytes.byteOffset + encryptedBytes.byteLength
+  );
+
   const { error: uploadErr } = await supabase.storage
     .from('encrypted-media')
-    .upload(storagePath, encryptedBytes, {
+    .upload(storagePath, arrayBuf, {
       contentType: 'application/octet-stream',
       upsert: false,
     });
@@ -532,7 +537,27 @@ export async function downloadAndDecryptMedia(params: {
     .download(params.storagePath);
   if (error || !data) return null;
 
-  const buf = new Uint8Array(await data.arrayBuffer());
+  let buf: Uint8Array;
+  if (typeof (data as unknown as { arrayBuffer?: () => Promise<ArrayBuffer> }).arrayBuffer === 'function') {
+    buf = new Uint8Array(await data.arrayBuffer());
+  } else {
+    buf = await new Promise<Uint8Array>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (reader.result instanceof ArrayBuffer) {
+          resolve(new Uint8Array(reader.result));
+        } else if (typeof reader.result === 'string') {
+          const b64 = reader.result.split(',')[1] ?? '';
+          resolve(decodeBase64(b64));
+        } else {
+          reject(new Error('Unsupported FileReader result'));
+        }
+      };
+      reader.onerror = () => reject(reader.error ?? new Error('FileReader error'));
+      reader.readAsDataURL(data);
+    });
+  }
+
   const opened = nacl.secretbox.open(
     buf,
     decodeBase64(params.fileNonceB64),

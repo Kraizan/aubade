@@ -2037,7 +2037,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         ownerId: profile.userId,
         roomKeyB64: roomKeyRef.current,
         recordType: 'photo_drop',
-        data: cloudItem,
+        data: cloudItem.storagePath ? { ...cloudItem, uri: undefined } : cloudItem,
       }).catch(() => {});
     }
   }, [profile?.roomId, profile?.userId]);
