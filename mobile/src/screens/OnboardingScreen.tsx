@@ -21,6 +21,7 @@ export const OnboardingScreen: React.FC = () => {
   const [myName, setMyName] = useState('');
   const [partnerName, setPartnerName] = useState('');
   const [rolePreset, setRolePreset] = useState<RolePreset>('boy');
+  const [stealthEnabled, setStealthEnabled] = useState(false);
   const [disguiseTheme, setDisguiseTheme] = useState<DisguiseTheme>('puzzle');
   const [realPin, setRealPin] = useState('');
   const [decoyPin, setDecoyPin] = useState('');
@@ -32,6 +33,11 @@ export const OnboardingScreen: React.FC = () => {
   const recoveryPhrase = useMemo(() => generateRecoveryPhrase(), []);
 
   const handleStep3Next = () => {
+    if (!stealthEnabled) {
+      setPinError('');
+      setStep(4);
+      return;
+    }
     if (realPin.length !== 4 || !/^\d{4}$/.test(realPin)) {
       setPinError('Real PIN must be 4 digits.');
       return;
@@ -57,6 +63,7 @@ export const OnboardingScreen: React.FC = () => {
       myName: myName || 'You',
       partnerName: partnerName || (rolePreset === 'boy' ? 'Her' : 'Him'),
       rolePreset,
+      stealthEnabled,
       disguiseTheme,
       realPin,
       decoyPin,
@@ -84,8 +91,8 @@ export const OnboardingScreen: React.FC = () => {
             <Text style={styles.kicker}>AUBADE · PRIVATE SETUP</Text>
             <Text style={styles.title}>Your sanctuary for two</Text>
             <Text style={styles.subtitle}>
-              This setup runs once. After you finish, the app seals permanently
-              into your chosen disguise.
+              This setup runs once. Your space is end-to-end encrypted for just
+              the two of you.
             </Text>
 
             <Text style={styles.label}>Your name (shown only inside)</Text>
@@ -146,44 +153,78 @@ export const OnboardingScreen: React.FC = () => {
 
         {step === 2 && (
           <View style={styles.card}>
-            <Text style={styles.kicker}>STEP 2 OF 4 · STEALTH SHELL</Text>
-            <Text style={styles.title}>Pick your disguise</Text>
+            <Text style={styles.kicker}>STEP 2 OF 4 · PRIVACY MODE (OPTIONAL)</Text>
+            <Text style={styles.title}>Choose how Aubade opens</Text>
             <Text style={styles.subtitle}>
-              The app will always open straight into this working app—never a
-              suspicious lock screen.
+              Open straight into your couple space, or hide behind a working
+              cover app. You can change this anytime in Settings.
             </Text>
 
-            {(
-              [
-                {
-                  id: 'puzzle',
-                  title: '2048 Puzzle Game',
-                  desc: 'Playable tile game with saved high scores. Tap BEST 3× to unlock.',
-                },
-                {
-                  id: 'study',
-                  title: 'Pomodoro Study Timer',
-                  desc: 'Working 25m focus timer & session log. Tap SESSIONS 3× to unlock.',
-                },
-                {
-                  id: 'notes',
-                  title: 'Minimal Notes',
-                  desc: 'Plain class & todo notepad. Tap "Notes" header 3× to unlock.',
-                },
-              ] as const
-            ).map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                style={[
-                  styles.optionCard,
-                  disguiseTheme === item.id && styles.optionCardSelected,
-                ]}
-                onPress={() => setDisguiseTheme(item.id)}
-              >
-                <Text style={styles.optionTitle}>{item.title}</Text>
-                <Text style={styles.optionDesc}>{item.desc}</Text>
-              </TouchableOpacity>
-            ))}
+            <TouchableOpacity
+              style={[
+                styles.optionCard,
+                !stealthEnabled && styles.optionCardSelected,
+              ]}
+              onPress={() => setStealthEnabled(false)}
+            >
+              <Text style={styles.optionTitle}>Standard · Open Directly</Text>
+              <Text style={styles.optionDesc}>
+                Opens straight into Aubade. Best when your phone is already
+                private.
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.optionCard,
+                stealthEnabled && styles.optionCardSelected,
+              ]}
+              onPress={() => setStealthEnabled(true)}
+            >
+              <Text style={styles.optionTitle}>
+                Stealth · Disguise + Dual PIN
+              </Text>
+              <Text style={styles.optionDesc}>
+                Opens into a working cover app. Unlock with a secret tap + PIN.
+              </Text>
+            </TouchableOpacity>
+
+            {stealthEnabled && (
+              <>
+                <Text style={styles.label}>Pick your cover app</Text>
+                {(
+                  [
+                    {
+                      id: 'puzzle',
+                      title: '2048 Puzzle Game',
+                      desc: 'Playable tile game with saved high scores. Tap BEST 3× to unlock.',
+                    },
+                    {
+                      id: 'study',
+                      title: 'Pomodoro Study Timer',
+                      desc: 'Working 25m focus timer & session log. Tap SESSIONS 3× to unlock.',
+                    },
+                    {
+                      id: 'notes',
+                      title: 'Minimal Notes',
+                      desc: 'Plain class & todo notepad. Tap "Notes" header 3× to unlock.',
+                    },
+                  ] as const
+                ).map((item) => (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={[
+                      styles.optionCard,
+                      disguiseTheme === item.id && styles.optionCardSelected,
+                    ]}
+                    onPress={() => setDisguiseTheme(item.id)}
+                  >
+                    <Text style={styles.optionTitle}>{item.title}</Text>
+                    <Text style={styles.optionDesc}>{item.desc}</Text>
+                  </TouchableOpacity>
+                ))}
+              </>
+            )}
 
             <View style={styles.btnRow}>
               <TouchableOpacity style={styles.ghostBtn} onPress={() => setStep(1)}>
@@ -201,38 +242,49 @@ export const OnboardingScreen: React.FC = () => {
 
         {step === 3 && (
           <View style={styles.card}>
-            <Text style={styles.kicker}>STEP 3 OF 4 · DUAL PIN &amp; RECOVERY</Text>
-            <Text style={styles.title}>Lock &amp; Decoy PIN</Text>
+            <Text style={styles.kicker}>
+              {stealthEnabled
+                ? 'STEP 3 OF 4 · DUAL PIN & RECOVERY'
+                : 'STEP 3 OF 4 · E2EE RECOVERY KEY'}
+            </Text>
+            <Text style={styles.title}>
+              {stealthEnabled ? 'Lock & Decoy PIN' : 'Save your recovery phrase'}
+            </Text>
             <Text style={styles.subtitle}>
-              Real PIN opens your private sanctuary. Decoy PIN opens an innocent
-              stats screen if anyone forces you to unlock.
+              {stealthEnabled
+                ? 'Real PIN opens your private sanctuary. Decoy PIN opens an innocent stats screen if anyone forces you to unlock.'
+                : 'Your chats and photos are end-to-end encrypted. Keep this 12-word phrase offline in case you switch phones.'}
             </Text>
 
-            <Text style={styles.label}>Real 4-digit PIN (opens couple space)</Text>
-            <TextInput
-              style={styles.input}
-              keyboardType="number-pad"
-              maxLength={4}
-              secureTextEntry
-              placeholder="e.g., 2580"
-              placeholderTextColor="#8E8A82"
-              value={realPin}
-              onChangeText={setRealPin}
-            />
+            {stealthEnabled && (
+              <>
+                <Text style={styles.label}>Real 4-digit PIN (opens couple space)</Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  secureTextEntry
+                  placeholder="e.g., 2580"
+                  placeholderTextColor="#8E8A82"
+                  value={realPin}
+                  onChangeText={setRealPin}
+                />
 
-            <Text style={styles.label}>Decoy 4-digit PIN (opens innocent screen)</Text>
-            <TextInput
-              style={styles.input}
-              keyboardType="number-pad"
-              maxLength={4}
-              secureTextEntry
-              placeholder="e.g., 1111"
-              placeholderTextColor="#8E8A82"
-              value={decoyPin}
-              onChangeText={setDecoyPin}
-            />
+                <Text style={styles.label}>Decoy 4-digit PIN (opens innocent screen)</Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  secureTextEntry
+                  placeholder="e.g., 1111"
+                  placeholderTextColor="#8E8A82"
+                  value={decoyPin}
+                  onChangeText={setDecoyPin}
+                />
 
-            {pinError ? <Text style={styles.errorText}>{pinError}</Text> : null}
+                {pinError ? <Text style={styles.errorText}>{pinError}</Text> : null}
+              </>
+            )}
 
             <View style={styles.phraseBox}>
               <Text style={styles.phraseTitle}>

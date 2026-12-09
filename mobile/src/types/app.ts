@@ -185,6 +185,7 @@ export interface UserProfile {
   partnerName: string;
   rolePreset: RolePreset;
   themeMode?: ThemeMode;
+  stealthEnabled?: boolean;
   disguiseTheme: DisguiseTheme;
   partnerCode: string;
   isPaired: boolean;

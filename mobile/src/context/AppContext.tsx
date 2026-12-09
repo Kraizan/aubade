@@ -95,6 +95,7 @@ interface OnboardingPayload {
   myName: string;
   partnerName: string;
   rolePreset: RolePreset;
+  stealthEnabled: boolean;
   disguiseTheme: DisguiseTheme;
   realPin: string;
   decoyPin: string;
@@ -287,7 +288,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         if (savedProfile) {
           const w = await loadWorkspaceFromStorage(savedProfile, savedKey);
           setProfile(w.profile);
-          setUnlockState(__DEV__ ? 'sanctuary' : 'disguised');
+          setUnlockState(!__DEV__ && w.profile.stealthEnabled ? 'disguised' : 'sanctuary');
           setCheatSheet(w.cheatSheet);
           setDates(w.dates);
           setMessages(w.messages);
@@ -356,8 +357,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const completeOnboarding = useCallback(async (payload: OnboardingPayload) => {
     let roomKey = generateRoomMasterKey();
     const salt = generatePartnerCode();
-    const realHash = await hashPin(payload.realPin, salt);
-    const decoyHash = await hashPin(payload.decoyPin, salt);
+    const hasPins =
+      payload.stealthEnabled &&
+      payload.realPin.length >= 4 &&
+      payload.decoyPin.length >= 4;
+    const realHash = hasPins ? await hashPin(payload.realPin, salt) : null;
+    const decoyHash = hasPins ? await hashPin(payload.decoyPin, salt) : null;
 
     // Attempt live Supabase anonymous auth + room creation/joining
     let cloudRoomId: string | undefined;
@@ -401,9 +406,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
     await Promise.all([
       setSecureItem(SECURE_KEYS.ROOM_KEY, roomKey),
-      setSecureItem(SECURE_KEYS.PIN_SALT, salt),
-      setSecureItem(SECURE_KEYS.REAL_PIN_HASH, realHash),
-      setSecureItem(SECURE_KEYS.DECOY_PIN_HASH, decoyHash),
+      ...(realHash && decoyHash
+        ? [
+            setSecureItem(SECURE_KEYS.PIN_SALT, salt),
+            setSecureItem(SECURE_KEYS.REAL_PIN_HASH, realHash),
+            setSecureItem(SECURE_KEYS.DECOY_PIN_HASH, decoyHash),
+          ]
+        : []),
     ]);
     roomKeyRef.current = roomKey;
 
@@ -422,6 +431,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       partnerName: payload.partnerName.trim() || 'Partner',
       rolePreset: payload.rolePreset,
       themeMode: payload.rolePreset === 'girl' ? 'light' : 'dark',
+      stealthEnabled: payload.stealthEnabled,
       disguiseTheme: payload.disguiseTheme,
       partnerCode: payload.partnerCode,
       isPaired: cloudPaired,
@@ -507,8 +517,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       AsyncStorage.setItem(STORAGE_KEYS.GIFTS, JSON.stringify(starterGifts)),
     ]);
 
-    // Seal directly into the disguise so the user immediately sees the stealth shell
-    setUnlockState('disguised');
+    // Seal into the disguise if stealth is enabled; otherwise enter Aubade directly
+    setUnlockState(payload.stealthEnabled ? 'disguised' : 'sanctuary');
   }, []);
 
   const verifyPin = useCallback(
@@ -2140,7 +2150,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         prune();
-      } else if (state === 'background' && profile?.autoLockOnBackground && unlockState === 'sanctuary') {
+      } else if (
+        state === 'background' &&
+        profile?.stealthEnabled &&
+        profile?.autoLockOnBackground &&
+        unlockState === 'sanctuary'
+      ) {
         setUnlockState('disguised');
       }
     });
@@ -2149,7 +2164,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       sub.remove();
       clearInterval(timer);
     };
-  }, [profile?.autoLockOnBackground, unlockState]);
+  }, [profile?.stealthEnabled, profile?.autoLockOnBackground, unlockState]);
 
   const value = useMemo<AppContextValue>(
     () => ({

@@ -29,6 +29,8 @@ import {
   purchaseProEntitlementAsync,
   restoreProEntitlementAsync,
 } from '../../services/localAI';
+import { getSecureItem } from '../../services/secureStorage';
+import { SECURE_KEYS } from '../../constants/defaults';
 
 export const SettingsTab: React.FC = () => {
   const { profile, updateProfile, changePin, unpairAndWipe } = useApp();
@@ -38,6 +40,7 @@ export const SettingsTab: React.FC = () => {
   const [partnerNameDraft, setPartnerNameDraft] = useState('');
   const [tzDraft, setTzDraft] = useState('');
   const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [enableStealthAfterPin, setEnableStealthAfterPin] = useState(false);
   const [newRealPin, setNewRealPin] = useState('');
   const [newDecoyPin, setNewDecoyPin] = useState('');
   const [pinNotice, setPinNotice] = useState<string | null>(null);
@@ -145,68 +148,103 @@ export const SettingsTab: React.FC = () => {
       {/* Privacy & Disguise */}
       <View style={[styles.card, { backgroundColor: theme.surface }, cardShadow]}>
         <Text style={[styles.title, { color: theme.text }]}>Privacy &amp; Disguise</Text>
-        <Text style={[styles.sub, { color: theme.textMuted }]}>Cover app</Text>
-        <View style={styles.row}>
-          {(
-            [
-              { id: 'puzzle', label: '2048' },
-              { id: 'notes', label: 'Notes' },
-              { id: 'study', label: 'Study' },
-            ] as { id: DisguiseTheme; label: string }[]
-          ).map((d) => {
-            const active = profile.disguiseTheme === d.id;
-            return (
-              <TouchableOpacity
-                key={d.id}
-                style={[
-                  styles.pill,
-                  { flex: 1, backgroundColor: active ? theme.primary : theme.surfaceAlt },
-                ]}
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  updateProfile({ disguiseTheme: d.id });
-                }}
-              >
-                <Text style={[styles.pillText, { color: active ? theme.primaryText : theme.text }]}>
-                  {d.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        <View style={[styles.switchRow, styles.switchRowBorder, { borderTopColor: theme.divider }]}>
-          <Text style={[styles.label, { color: theme.text }]}>Auto-Lock on Background</Text>
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <Text style={[styles.label, { color: theme.text }]}>Stealth Disguise Mode</Text>
+            <Text style={[styles.sub, { color: theme.textMuted }]}>
+              Hide Aubade behind a working cover app &amp; PIN
+            </Text>
+          </View>
           <Switch
             trackColor={switchTrack}
             thumbColor={switchThumb}
-            value={Boolean(profile.autoLockOnBackground)}
-            onValueChange={(v) => updateProfile({ autoLockOnBackground: v })}
-          />
-        </View>
-        <View style={[styles.switchRow, styles.switchRowBorder, { borderTopColor: theme.divider }]}>
-          <Text style={[styles.label, { color: theme.text }]}>Face ID / Touch ID Unlock</Text>
-          <Switch
-            trackColor={switchTrack}
-            thumbColor={switchThumb}
-            value={profile.biometricsEnabled !== false}
-            onValueChange={(v) => updateProfile({ biometricsEnabled: v })}
+            value={Boolean(profile.stealthEnabled)}
+            onValueChange={async (v) => {
+              if (!v) {
+                updateProfile({ stealthEnabled: false });
+                return;
+              }
+              const existingPin = await getSecureItem(SECURE_KEYS.REAL_PIN_HASH);
+              if (existingPin) {
+                updateProfile({ stealthEnabled: true });
+              } else {
+                setNewRealPin('');
+                setNewDecoyPin('');
+                setPinNotice(null);
+                setEnableStealthAfterPin(true);
+                setPinModalOpen(true);
+              }
+            }}
           />
         </View>
 
-        <TouchableOpacity
-          style={[styles.pill, { backgroundColor: theme.surfaceAlt, paddingVertical: 12 }]}
-          onPress={() => {
-            setNewRealPin('');
-            setNewDecoyPin('');
-            setPinNotice(null);
-            setPinModalOpen(true);
-          }}
-        >
-          <Text style={[styles.pillText, { color: theme.text }]}>
-            {pinSavedToast ? 'PINs updated' : 'Change Secret & Decoy PINs'}
-          </Text>
-        </TouchableOpacity>
+        {profile.stealthEnabled && (
+          <>
+            <Text style={[styles.sub, { color: theme.textMuted }]}>Cover app</Text>
+            <View style={styles.row}>
+              {(
+                [
+                  { id: 'puzzle', label: '2048' },
+                  { id: 'notes', label: 'Notes' },
+                  { id: 'study', label: 'Study' },
+                ] as { id: DisguiseTheme; label: string }[]
+              ).map((d) => {
+                const active = profile.disguiseTheme === d.id;
+                return (
+                  <TouchableOpacity
+                    key={d.id}
+                    style={[
+                      styles.pill,
+                      { flex: 1, backgroundColor: active ? theme.primary : theme.surfaceAlt },
+                    ]}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      updateProfile({ disguiseTheme: d.id });
+                    }}
+                  >
+                    <Text style={[styles.pillText, { color: active ? theme.primaryText : theme.text }]}>
+                      {d.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={[styles.switchRow, styles.switchRowBorder, { borderTopColor: theme.divider }]}>
+              <Text style={[styles.label, { color: theme.text }]}>Auto-Lock on Background</Text>
+              <Switch
+                trackColor={switchTrack}
+                thumbColor={switchThumb}
+                value={Boolean(profile.autoLockOnBackground)}
+                onValueChange={(v) => updateProfile({ autoLockOnBackground: v })}
+              />
+            </View>
+            <View style={[styles.switchRow, styles.switchRowBorder, { borderTopColor: theme.divider }]}>
+              <Text style={[styles.label, { color: theme.text }]}>Face ID / Touch ID Unlock</Text>
+              <Switch
+                trackColor={switchTrack}
+                thumbColor={switchThumb}
+                value={profile.biometricsEnabled !== false}
+                onValueChange={(v) => updateProfile({ biometricsEnabled: v })}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.pill, { backgroundColor: theme.surfaceAlt, paddingVertical: 12 }]}
+              onPress={() => {
+                setNewRealPin('');
+                setNewDecoyPin('');
+                setPinNotice(null);
+                setEnableStealthAfterPin(false);
+                setPinModalOpen(true);
+              }}
+            >
+              <Text style={[styles.pillText, { color: theme.text }]}>
+                {pinSavedToast ? 'PINs updated' : 'Change Secret & Decoy PINs'}
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
 
       {/* Notifications & Stealth */}
@@ -618,9 +656,12 @@ export const SettingsTab: React.FC = () => {
       <BottomSheet
         visible={pinModalOpen}
         theme={theme}
-        title="Change PINs"
+        title={enableStealthAfterPin ? 'Set Stealth PINs' : 'Change PINs'}
         subtitle="Use two different 4–6 digit PINs for your sanctuary and decoy."
-        onClose={() => setPinModalOpen(false)}
+        onClose={() => {
+          setEnableStealthAfterPin(false);
+          setPinModalOpen(false);
+        }}
       >
         <View style={styles.profileForm}>
           <Text style={[styles.sub, { color: theme.textMuted }]}>Secret PIN</Text>
@@ -664,6 +705,10 @@ export const SettingsTab: React.FC = () => {
             onPress={async () => {
               const r = newRealPin.trim();
               const d = newDecoyPin.trim();
+              if (enableStealthAfterPin && !r) {
+                setPinNotice('Enter a 4–6 digit Secret PIN to enable Stealth Mode.');
+                return;
+              }
               if (!r && !d) {
                 setPinNotice('Enter a new Secret PIN or Decoy PIN (4–6 digits).');
                 return;
@@ -689,6 +734,10 @@ export const SettingsTab: React.FC = () => {
                   setPinNotice('Could not update Decoy PIN.');
                   return;
                 }
+              }
+              if (enableStealthAfterPin) {
+                updateProfile({ stealthEnabled: true });
+                setEnableStealthAfterPin(false);
               }
               setPinModalOpen(false);
               setPinSavedToast(true);

@@ -59,8 +59,8 @@ const RootRouter: React.FC = () => {
       return (
         <View style={styles.root}>
           <SanctuaryShell />
-          {/* App-switcher privacy shield: overlays cover screen without unmounting Sanctuary */}
-          {appInactive && (
+          {/* App-switcher privacy shield: overlays cover screen without unmounting Sanctuary when stealth is on */}
+          {appInactive && profile?.stealthEnabled && (
             <View style={styles.privacyShield} pointerEvents="none">
               {renderCover()}
             </View>
