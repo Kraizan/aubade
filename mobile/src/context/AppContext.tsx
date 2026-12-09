@@ -87,7 +87,9 @@ import {
 
 import {
   createStarterWorkspace,
+  getInitialWorkspaceDefaults,
   loadWorkspaceFromStorage,
+  persistOnboardingWorkspace,
   SECURE_KEYS,
 } from './appStorage';
 
@@ -241,71 +243,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       return inCover || mutedByParents || p?.notificationsEnabled === false;
     });
   }, []);
+  const initialDefaults = useMemo(() => getInitialWorkspaceDefaults(__DEV__), []);
   const [cheatSheet, setCheatSheet] = useState<PartnerCheatSheet>(
     defaultCheatSheet('boy')
   );
-  const [dates, setDates] = useState<DateEvent[]>(__DEV__ ? defaultDates() : []);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [albums, setAlbums] = useState<Album[]>(DEFAULT_ALBUMS);
+  const [dates, setDates] = useState<DateEvent[]>(initialDefaults.dates);
+  const [messages, setMessages] = useState<ChatMessage[]>(initialDefaults.messages);
+  const [albums, setAlbums] = useState<Album[]>(initialDefaults.albums);
   const [albumItems, setAlbumItems] = useState<AlbumItem[]>(
-    __DEV__ ? DEFAULT_ALBUM_ITEMS : []
+    initialDefaults.albumItems
   );
-  const [giftIdeas, setGiftIdeas] = useState<GiftIdea[]>([]);
+  const [giftIdeas, setGiftIdeas] = useState<GiftIdea[]>(initialDefaults.giftIdeas);
   const [dailyQuestion, setDailyQuestion] = useState<DailyQuestionState>(
-    __DEV__
-      ? {
-          index: 0,
-          prompt: DAILY_PROMPTS[0],
-          partnerAnswer:
-            'When you sent that voice note before my exam without me even asking.',
-        }
-      : {
-          index: 0,
-          prompt: DAILY_PROMPTS[0],
-        }
+    initialDefaults.dailyQuestion
   );
-  const [promptHistory, setPromptHistory] = useState<DailyPromptEntry[]>([]);
-  const [squeeze, setSqueeze] = useState<SqueezeState>(
-    __DEV__
-      ? {
-          lastFrom: 'partner',
-          lastType: 'squeeze',
-          lastAt: new Date(Date.now() - 8 * 60000).toISOString(),
-          countToday: 3,
-        }
-      : {
-          lastFrom: 'me',
-          lastType: 'squeeze',
-          lastAt: '',
-          countToday: 0,
-        }
+  const [promptHistory, setPromptHistory] = useState<DailyPromptEntry[]>(
+    initialDefaults.promptHistory
   );
-  const [glimpses, setGlimpses] = useState<PhotoDrop[]>(
-    __DEV__
-      ? [
-          {
-            id: 'pd-1',
-            sender: 'partner',
-            caption: 'Desk coffee while thinking of you',
-            createdAt: new Date(Date.now() - 25 * 60000).toISOString(),
-            expiresAt: new Date(Date.now() + 23.5 * 3600000).toISOString(),
-          },
-        ]
-      : []
-  );
+  const [squeeze, setSqueeze] = useState<SqueezeState>(initialDefaults.squeeze);
+  const [glimpses, setGlimpses] = useState<PhotoDrop[]>(initialDefaults.glimpses);
   const photoDrop = glimpses[0] ?? null;
   const [meetupItems, setMeetupItems] = useState<MeetupItem[]>(
-    __DEV__ ? DEFAULT_MEETUP_ITEMS : []
+    initialDefaults.meetupItems
   );
   const [partnerFacts, setPartnerFacts] = useState<PartnerFact[]>(
-    __DEV__ ? DEFAULT_PARTNER_FACTS : []
+    initialDefaults.partnerFacts
   );
   const [savedLinks, setSavedLinks] = useState<SavedLinkItem[]>(
-    __DEV__ ? DEFAULT_SAVED_LINKS : []
+    initialDefaults.savedLinks
   );
-  const [wishList, setWishList] = useState<WishItem[]>(
-    __DEV__ ? DEFAULT_WISH_LIST : []
-  );
+  const [wishList, setWishList] = useState<WishItem[]>(initialDefaults.wishList);
   const roomKeyRef = useRef<string | null>(null);
 
   // Hydrate persisted state on launch — load directly into the app for now
@@ -544,18 +511,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setAlbumItems(starterAlbumItems);
     setGiftIdeas(starterGifts);
 
-    await Promise.all([
-      AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(newProfile)),
-      AsyncStorage.setItem(STORAGE_KEYS.CHEAT_SHEET, JSON.stringify(cs)),
-      AsyncStorage.setItem(STORAGE_KEYS.DATES, JSON.stringify(dt)),
-      AsyncStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(starterMessages)),
-      AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(DEFAULT_ALBUMS)),
-      AsyncStorage.setItem(
-        STORAGE_KEYS.ALBUM_ITEMS,
-        JSON.stringify(starterAlbumItems)
-      ),
-      AsyncStorage.setItem(STORAGE_KEYS.GIFTS, JSON.stringify(starterGifts)),
-    ]);
+    await persistOnboardingWorkspace({
+      profile: newProfile,
+      cheatSheet: cs,
+      dates: dt,
+      messages: starterMessages,
+      albums: DEFAULT_ALBUMS,
+      albumItems: starterAlbumItems,
+      giftIdeas: starterGifts,
+    });
 
     // Seal into the disguise if stealth is enabled; otherwise enter Aubade directly
     setUnlockState(payload.stealthEnabled ? 'disguised' : 'sanctuary');
@@ -2162,25 +2126,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       deleteSecureItem(SECURE_KEYS.PIN_SALT),
       deleteSecureItem(SECURE_KEYS.IDENTITY_SK),
     ]);
+    const emptyState = getInitialWorkspaceDefaults(false);
     roomKeyRef.current = null;
     setProfile(null);
-    setMessages([]);
-    setGiftIdeas([]);
-    setDates([]);
-    setAlbumItems([]);
-    setGlimpses([]);
-    setMeetupItems([]);
-    setPartnerFacts([]);
-    setSavedLinks([]);
-    setWishList([]);
-    setPromptHistory([]);
-    setSqueeze({
-      lastFrom: 'me',
-      lastType: 'squeeze',
-      lastAt: '',
-      countToday: 0,
-    });
-    setDailyQuestion({ index: 0, prompt: DAILY_PROMPTS[0] });
+    setMessages(emptyState.messages);
+    setGiftIdeas(emptyState.giftIdeas);
+    setDates(emptyState.dates);
+    setAlbumItems(emptyState.albumItems);
+    setGlimpses(emptyState.glimpses);
+    setMeetupItems(emptyState.meetupItems);
+    setPartnerFacts(emptyState.partnerFacts);
+    setSavedLinks(emptyState.savedLinks);
+    setWishList(emptyState.wishList);
+    setPromptHistory(emptyState.promptHistory);
+    setSqueeze(emptyState.squeeze);
+    setDailyQuestion(emptyState.dailyQuestion);
     setUnlockState('onboarding');
   }, []);
 

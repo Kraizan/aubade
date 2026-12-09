@@ -23,6 +23,13 @@ import {
   generateRecoveryPhrase,
 } from '../services/crypto';
 import {
+  DAILY_PROMPTS,
+  DEFAULT_ALBUMS,
+  DEFAULT_ALBUM_ITEMS,
+  DEFAULT_MEETUP_ITEMS,
+  DEFAULT_PARTNER_FACTS,
+  DEFAULT_SAVED_LINKS,
+  DEFAULT_WISH_LIST,
   defaultCheatSheet,
   defaultDates,
   STORAGE_KEYS,
@@ -192,4 +199,74 @@ export async function createStarterWorkspace(roomKey: string) {
   ]);
 
   return { profile: starterProfile, cheatSheet, dates, messages, giftIdeas };
+}
+
+export function getInitialWorkspaceDefaults(includeDevSeeds: boolean) {
+  return {
+    dates: includeDevSeeds ? defaultDates() : ([] as DateEvent[]),
+    messages: [] as ChatMessage[],
+    albums: DEFAULT_ALBUMS,
+    albumItems: includeDevSeeds ? DEFAULT_ALBUM_ITEMS : ([] as AlbumItem[]),
+    giftIdeas: [] as GiftIdea[],
+    dailyQuestion: (includeDevSeeds
+      ? {
+          index: 0,
+          prompt: DAILY_PROMPTS[0],
+          partnerAnswer:
+            'When you sent that voice note before my exam without me even asking.',
+        }
+      : {
+          index: 0,
+          prompt: DAILY_PROMPTS[0],
+        }) as DailyQuestionState,
+    promptHistory: [] as DailyPromptEntry[],
+    squeeze: (includeDevSeeds
+      ? {
+          lastFrom: 'partner',
+          lastType: 'squeeze',
+          lastAt: new Date(Date.now() - 8 * 60000).toISOString(),
+          countToday: 3,
+        }
+      : {
+          lastFrom: 'me',
+          lastType: 'squeeze',
+          lastAt: '',
+          countToday: 0,
+        }) as SqueezeState,
+    glimpses: (includeDevSeeds
+      ? [
+          {
+            id: 'pd-1',
+            sender: 'partner',
+            caption: 'Desk coffee while thinking of you',
+            createdAt: new Date(Date.now() - 25 * 60000).toISOString(),
+            expiresAt: new Date(Date.now() + 23.5 * 3600000).toISOString(),
+          },
+        ]
+      : []) as PhotoDrop[],
+    meetupItems: includeDevSeeds ? DEFAULT_MEETUP_ITEMS : ([] as MeetupItem[]),
+    partnerFacts: includeDevSeeds ? DEFAULT_PARTNER_FACTS : ([] as PartnerFact[]),
+    savedLinks: includeDevSeeds ? DEFAULT_SAVED_LINKS : ([] as SavedLinkItem[]),
+    wishList: includeDevSeeds ? DEFAULT_WISH_LIST : ([] as WishItem[]),
+  };
+}
+
+export async function persistOnboardingWorkspace(params: {
+  profile: UserProfile;
+  cheatSheet: PartnerCheatSheet;
+  dates: DateEvent[];
+  messages: ChatMessage[];
+  albums: Album[];
+  albumItems: AlbumItem[];
+  giftIdeas: GiftIdea[];
+}) {
+  await Promise.all([
+    AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(params.profile)),
+    AsyncStorage.setItem(STORAGE_KEYS.CHEAT_SHEET, JSON.stringify(params.cheatSheet)),
+    AsyncStorage.setItem(STORAGE_KEYS.DATES, JSON.stringify(params.dates)),
+    AsyncStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(params.messages)),
+    AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(params.albums)),
+    AsyncStorage.setItem(STORAGE_KEYS.ALBUM_ITEMS, JSON.stringify(params.albumItems)),
+    AsyncStorage.setItem(STORAGE_KEYS.GIFTS, JSON.stringify(params.giftIdeas)),
+  ]);
 }
