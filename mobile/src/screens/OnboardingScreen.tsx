@@ -28,6 +28,8 @@ export const OnboardingScreen: React.FC = () => {
   const [pinError, setPinError] = useState('');
   const [pairMode, setPairMode] = useState<'create' | 'join'>('create');
   const [enteredCode, setEnteredCode] = useState('');
+  const [pairError, setPairError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const generatedCode = useMemo(() => generatePartnerCode(), []);
   const recoveryPhrase = useMemo(() => generateRecoveryPhrase(), []);
@@ -55,23 +57,33 @@ export const OnboardingScreen: React.FC = () => {
   };
 
   const handleFinish = async () => {
+    if (pairMode === 'join' && enteredCode.trim().length !== 6) {
+      setPairError('Enter the 6-character code from your partner.');
+      return;
+    }
+    setPairError('');
+    setSubmitting(true);
     const code =
       pairMode === 'create'
         ? generatedCode
-        : enteredCode.trim().toUpperCase() || generatedCode;
-    await completeOnboarding({
-      myName: myName || 'You',
-      partnerName: partnerName || (rolePreset === 'boy' ? 'Her' : 'Him'),
-      rolePreset,
-      stealthEnabled,
-      disguiseTheme,
-      realPin,
-      decoyPin,
-      partnerCode: code,
-      isPaired: pairMode === 'join' && enteredCode.trim().length === 6,
-      pairMode,
-      recoveryPhrase,
-    });
+        : enteredCode.trim().toUpperCase();
+    try {
+      await completeOnboarding({
+        myName: myName || 'You',
+        partnerName: partnerName || (rolePreset === 'boy' ? 'Her' : 'Him'),
+        rolePreset,
+        stealthEnabled,
+        disguiseTheme,
+        realPin,
+        decoyPin,
+        partnerCode: code,
+        isPaired: false,
+        pairMode,
+        recoveryPhrase,
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -342,8 +354,9 @@ export const OnboardingScreen: React.FC = () => {
                 <Text style={styles.codeLabel}>Share this one-time code:</Text>
                 <Text style={styles.codeValue}>{generatedCode}</Text>
                 <Text style={styles.codeHint}>
-                  While waiting for your partner, the app stays disguised on the
-                  outside.
+                  {stealthEnabled
+                    ? 'While waiting for your partner, the app stays disguised on the outside.'
+                    : "You'll wait on the pairing screen until your partner enters this code."}
                 </Text>
               </View>
             ) : (
@@ -356,20 +369,35 @@ export const OnboardingScreen: React.FC = () => {
                   placeholder="ABC123"
                   placeholderTextColor="#8E8A82"
                   value={enteredCode}
-                  onChangeText={setEnteredCode}
+                  onChangeText={(t) => {
+                    setEnteredCode(t);
+                    if (pairError) setPairError('');
+                  }}
                 />
+                {pairError ? <Text style={styles.errorText}>{pairError}</Text> : null}
               </View>
             )}
 
             <View style={styles.btnRow}>
-              <TouchableOpacity style={styles.ghostBtn} onPress={() => setStep(3)}>
+              <TouchableOpacity
+                style={styles.ghostBtn}
+                onPress={() => setStep(3)}
+                disabled={submitting}
+              >
                 <Text style={styles.ghostBtnText}>Back</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.primaryBtn, { flex: 1 }]}
                 onPress={handleFinish}
+                disabled={submitting}
               >
-                <Text style={styles.primaryBtnText}>Seal Into Disguise</Text>
+                <Text style={styles.primaryBtnText}>
+                  {submitting
+                    ? 'Connecting...'
+                    : stealthEnabled
+                      ? 'Seal Into Disguise'
+                      : 'Finish Setup'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
