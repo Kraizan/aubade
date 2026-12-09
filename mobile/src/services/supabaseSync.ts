@@ -625,6 +625,42 @@ export function subscribeToRoomRecords(params: {
   };
 }
 
+export function subscribeToLivePulse(params: {
+  roomId: string;
+  myUserId: string;
+  onPartnerPulse: () => void;
+}): { sendPulse: () => void; unsubscribe: () => void } {
+  if (!supabase) {
+    return { sendPulse: () => {}, unsubscribe: () => {} };
+  }
+  const channel = supabase
+    .channel(`room-live-pulse:${params.roomId}`, {
+      config: { broadcast: { self: false } },
+    })
+    .on('broadcast', { event: 'pulse' }, (payload) => {
+      const senderId = (payload?.payload as { senderId?: string } | undefined)
+        ?.senderId;
+      if (!senderId || senderId === params.myUserId) return;
+      params.onPartnerPulse();
+    })
+    .subscribe();
+
+  return {
+    sendPulse: () => {
+      channel
+        .send({
+          type: 'broadcast',
+          event: 'pulse',
+          payload: { senderId: params.myUserId, ts: Date.now() },
+        })
+        .catch(() => {});
+    },
+    unsubscribe: () => {
+      supabase?.removeChannel(channel);
+    },
+  };
+}
+
 export async function saveRecoveryBackupToCloud(params: {
   roomId: string;
   roomKeyB64: string;

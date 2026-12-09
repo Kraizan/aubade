@@ -66,6 +66,7 @@ export const HomeTab: React.FC<{
     photoDrop,
     glimpses,
     sendSqueeze,
+    sendLivePulse,
     answerDailyQuestion,
     nextDailyQuestion,
     sendMessage,
@@ -126,11 +127,13 @@ export const HomeTab: React.FC<{
     holdStartRef.current = Date.now();
     setHoldStage('Warm Heartbeat...');
     triggerHeartbeatTick();
+    sendLivePulse();
     pulseTimerRef.current = setInterval(() => {
       const elapsed = Date.now() - holdStartRef.current;
       if (elapsed >= 1400) setHoldStage('Deep Heartbeat...');
       triggerHeartbeatTick();
-    }, 680);
+      sendLivePulse();
+    }, 620);
   };
 
   const handleTouchPressOut = () => {
@@ -138,14 +141,14 @@ export const HomeTab: React.FC<{
       clearInterval(pulseTimerRef.current);
       pulseTimerRef.current = null;
     }
-    const elapsed = Date.now() - holdStartRef.current;
+    const elapsed = Math.max(150, Math.min(12000, Date.now() - holdStartRef.current));
     setHoldStage(null);
     if (elapsed < 350) {
-      sendSqueeze('tap');
+      sendSqueeze('tap', elapsed);
     } else if (elapsed < 1400) {
-      sendSqueeze('hug');
+      sendSqueeze('hug', elapsed);
     } else {
-      sendSqueeze('squeeze');
+      sendSqueeze('squeeze', elapsed);
     }
   };
 
@@ -168,12 +171,16 @@ export const HomeTab: React.FC<{
   };
 
   const pastVerb = SQUEEZE_PAST[squeeze.lastType ?? 'squeeze'] ?? 'sent a heartbeat';
+  const durationBadge =
+    squeeze.durationMs && squeeze.durationMs >= 1000
+      ? ` (${(squeeze.durationMs / 1000).toFixed(1)}s)`
+      : '';
 
   const squeezeLabel =
     squeeze.lastFrom === 'partner'
-      ? `${profile.partnerName} ${pastVerb} · ${formatAgo(squeeze.lastAt)}`
+      ? `${profile.partnerName} ${pastVerb}${durationBadge} · ${formatAgo(squeeze.lastAt)}`
       : squeeze.lastFrom === 'me'
-        ? `You ${pastVerb} · ${formatAgo(squeeze.lastAt)}`
+        ? `You ${pastVerb}${durationBadge} · ${formatAgo(squeeze.lastAt)}`
         : 'Tap for a pulse · Hold for a heartbeat';
 
   const activeGlimpse = glimpses[glimpseIdx] ?? photoDrop;

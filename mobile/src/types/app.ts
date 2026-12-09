@@ -124,6 +124,7 @@ export interface SqueezeState {
   lastType: SqueezeType;
   lastAt: string | null;
   countToday: number;
+  durationMs?: number;
 }
 
 export interface PartnerFact {

@@ -64,6 +64,7 @@ import {
   deleteCloudMessage,
   subscribeToRoomMessages,
   subscribeToRoomRecords,
+  subscribeToLivePulse,
   syncEncryptedRecord,
   syncPushSettingsToCloud,
   uploadEncryptedMediaToSupabase,
@@ -162,7 +163,8 @@ interface AppContextValue {
   deleteMessage: (messageId: string) => Promise<void>;
   markViewOnceRead: (messageId: string) => Promise<void>;
   toggleMessageReaction: (messageId: string, emoji: string) => Promise<void>;
-  sendSqueeze: (type?: SqueezeType) => Promise<void>;
+  sendSqueeze: (type?: SqueezeType, durationMs?: number) => Promise<void>;
+  sendLivePulse: () => void;
   answerDailyQuestion: (answer: string) => Promise<void>;
   nextDailyQuestion: () => Promise<void>;
   sendPhotoDrop: (uri: string, caption?: string) => Promise<void>;
@@ -894,48 +896,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const lastPartnerSqueezeAtRef = useRef<string | null>(null);
+  const livePulseSenderRef = useRef<(() => void) | null>(null);
+  const lastLivePulseReceivedAtRef = useRef<number>(0);
 
-  const triggerSqueezeHaptic = useCallback(async (type: SqueezeType = 'squeeze') => {
-    try {
-      if (Platform.OS === 'android') {
-        if (type === 'tap') {
-          Vibration.vibrate(45);
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        } else if (type === 'hug') {
-          Vibration.vibrate([0, 180, 90, 240]);
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
-        } else if (type === 'kiss') {
-          Vibration.vibrate([0, 40, 70, 40, 70, 80]);
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 140);
-        } else {
-          // Deep lub-dub heartbeat (Vibration + Haptics fallback for OEMs that gate one or the other)
-          Vibration.vibrate([0, 85, 95, 160, 260, 85, 95, 160]);
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 380);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 490);
-        }
-      } else {
-        if (type === 'tap') {
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        } else if (type === 'hug') {
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
-        } else if (type === 'kiss') {
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 90);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 180);
-        } else {
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 380);
-          setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 490);
-        }
-      }
-    } catch {}
+  const sendLivePulse = useCallback(() => {
+    livePulseSenderRef.current?.();
   }, []);
+
+  const triggerSqueezeHaptic = useCallback(
+    async (type: SqueezeType = 'squeeze', durationMs?: number) => {
+      try {
+        const clampedMs =
+          typeof durationMs === 'number' && durationMs >= 350
+            ? Math.min(12000, Math.max(350, Math.round(durationMs)))
+            : 0;
+
+        if (clampedMs > 0) {
+          const beatInterval = 620;
+          const beats = Math.max(1, Math.round(clampedMs / beatInterval));
+          if (Platform.OS === 'android') {
+            // Build exact-duration lub-dub Vibration pattern: [wait, lub, gap, dub, rest, ...]
+            const pattern: number[] = [0];
+            for (let i = 0; i < beats; i++) {
+              pattern.push(95, 90, 165);
+              if (i < beats - 1) pattern.push(270);
+            }
+            Vibration.vibrate(pattern);
+          }
+          for (let i = 0; i < beats; i++) {
+            const offset = i * beatInterval;
+            setTimeout(() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+              setTimeout(() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              }, 110);
+            }, offset);
+          }
+          return;
+        }
+
+        if (Platform.OS === 'android') {
+          if (type === 'tap') {
+            Vibration.vibrate(45);
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          } else if (type === 'hug') {
+            Vibration.vibrate([0, 180, 90, 240]);
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
+          } else if (type === 'kiss') {
+            Vibration.vibrate([0, 40, 70, 40, 70, 80]);
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 140);
+          } else {
+            // Single live lub-dub heartbeat beat
+            Vibration.vibrate([0, 95, 90, 165]);
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
+          }
+        } else {
+          if (type === 'tap') {
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          } else if (type === 'hug') {
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
+          } else if (type === 'kiss') {
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 90);
+            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}), 180);
+          } else {
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 110);
+          }
+        }
+      } catch {}
+    },
+    []
+  );
 
   // Subscribe to live Supabase Realtime messages & partner pairing when in sanctuary
   useEffect(() => {
@@ -1136,7 +1172,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           const nextSqueeze: SqueezeState = { ...inc, lastFrom: 'partner' };
           setSqueeze(nextSqueeze);
           AsyncStorage.setItem(STORAGE_KEYS.SQUEEZE, JSON.stringify(nextSqueeze)).catch(() => {});
-          triggerSqueezeHaptic(inc.lastType ?? 'squeeze');
+          const feltLiveRecently =
+            Date.now() - lastLivePulseReceivedAtRef.current < 2500;
+          if (!feltLiveRecently) {
+            triggerSqueezeHaptic(inc.lastType ?? 'squeeze', inc.durationMs);
+          }
           maybeNotifyPartnerEvent('heartbeat');
         } else if (recordType === 'daily_q' && data) {
           const inc = data as { index: number; prompt: string; myAnswer?: string };
@@ -1392,7 +1432,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
                 STORAGE_KEYS.SQUEEZE,
                 JSON.stringify(nextSqueeze)
               ).catch(() => {});
-              triggerSqueezeHaptic(inc.lastType ?? 'squeeze');
+              const feltLiveRecently =
+                Date.now() - lastLivePulseReceivedAtRef.current < 2500;
+              if (!feltLiveRecently) {
+                triggerSqueezeHaptic(inc.lastType ?? 'squeeze', inc.durationMs);
+              }
               return nextSqueeze;
             });
           } else if (
@@ -1417,11 +1461,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       });
     };
 
+    const livePulse = subscribeToLivePulse({
+      roomId,
+      myUserId: userId,
+      onPartnerPulse: () => {
+        lastLivePulseReceivedAtRef.current = Date.now();
+        triggerSqueezeHaptic('squeeze');
+      },
+    });
+    livePulseSenderRef.current = livePulse.sendPulse;
+
     syncLatestFromCloud();
     const pollTimer = setInterval(syncLatestFromCloud, 4000);
 
     return () => {
       clearInterval(pollTimer);
+      livePulseSenderRef.current = null;
+      livePulse.unsubscribe();
       unsub();
       unsubRecords();
     };
@@ -1689,13 +1745,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const sendSqueeze = useCallback(
-    async (type: SqueezeType = 'squeeze') => {
-      await triggerSqueezeHaptic(type);
+    async (type: SqueezeType = 'squeeze', durationMs?: number) => {
+      if (!durationMs || durationMs < 350) {
+        await triggerSqueezeHaptic(type);
+      }
       const next: SqueezeState = {
         lastFrom: 'me',
         lastType: type,
         lastAt: new Date().toISOString(),
         countToday: squeeze.countToday + 1,
+        ...(durationMs ? { durationMs: Math.round(durationMs) } : {}),
       };
       setSqueeze(next);
       await AsyncStorage.setItem(STORAGE_KEYS.SQUEEZE, JSON.stringify(next));
@@ -2626,6 +2685,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       markViewOnceRead,
       toggleMessageReaction,
       sendSqueeze,
+      sendLivePulse,
       answerDailyQuestion,
       nextDailyQuestion,
       sendPhotoDrop,
@@ -2697,6 +2757,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       markViewOnceRead,
       toggleMessageReaction,
       sendSqueeze,
+      sendLivePulse,
       answerDailyQuestion,
       nextDailyQuestion,
       sendPhotoDrop,
