@@ -84,7 +84,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
   const [activeMsgId, setActiveMsgId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const [revealedWhisperId, setRevealedWhisperId] = useState<string | null>(null);
+  const [revealedWhispers, setRevealedWhispers] = useState<Record<string, boolean>>({});
   const [pendingImageUri, setPendingImageUri] = useState<string | null>(null);
 
   useEffect(() => {
@@ -443,7 +443,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({
         ref={listRef}
         data={invertedMessages}
         inverted={invertedMessages.length > 0}
-        extraData={{ activeMsgId, highlightedId, revealedWhisperId, playingId, playProgress }}
+        extraData={{ activeMsgId, highlightedId, revealedWhispers, playingId, playProgress }}
         onScrollToIndexFailed={({ index }) => {
           setTimeout(() => {
             listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
@@ -481,7 +481,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({
           </View>
         }
         renderItem={({ item, index }) => {
-          const isWhisperHidden = item.isWhisper && revealedWhisperId !== item.id;
+          const isWhisperHidden = item.isWhisper && !revealedWhispers[item.id];
           const older = index < invertedMessages.length - 1 ? invertedMessages[index + 1] : null;
           const newer = index > 0 ? invertedMessages[index - 1] : null;
           const showDateDivider =
@@ -507,7 +507,10 @@ export const ChatTab: React.FC<ChatTabProps> = ({
               albumItems={albumItems}
               onPressBubble={() => {
                 if (item.isWhisper) {
-                  setRevealedWhisperId(isWhisperHidden ? item.id : null);
+                  setRevealedWhispers((prev) => ({
+                    ...prev,
+                    [item.id]: !prev[item.id],
+                  }));
                   return;
                 }
                 if (!item.isViewOnce) {
