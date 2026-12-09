@@ -1463,14 +1463,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
               if (prev.lastAt === inc.lastAt && prev.lastFrom === 'partner') {
                 return prev;
               }
+              if (
+                prev.lastAt &&
+                inc.lastAt &&
+                new Date(prev.lastAt).getTime() >= new Date(inc.lastAt).getTime()
+              ) {
+                return prev;
+              }
               const nextSqueeze: SqueezeState = { ...inc, lastFrom: 'partner' };
               AsyncStorage.setItem(
                 STORAGE_KEYS.SQUEEZE,
                 JSON.stringify(nextSqueeze)
               ).catch(() => {});
+              const isFresh =
+                Boolean(inc.lastAt) &&
+                Date.now() - new Date(inc.lastAt!).getTime() < 90_000;
               const feltLiveRecently =
                 Date.now() - lastLivePulseReceivedAtRef.current < 2500;
-              if (!feltLiveRecently) {
+              if (isFresh && !feltLiveRecently) {
                 triggerSqueezeHaptic(inc.lastType ?? 'squeeze', inc.durationMs);
               }
               return nextSqueeze;
