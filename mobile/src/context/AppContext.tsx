@@ -244,37 +244,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const [cheatSheet, setCheatSheet] = useState<PartnerCheatSheet>(
     defaultCheatSheet('boy')
   );
-  const [dates, setDates] = useState<DateEvent[]>(defaultDates());
+  const [dates, setDates] = useState<DateEvent[]>(__DEV__ ? defaultDates() : []);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [albums, setAlbums] = useState<Album[]>(DEFAULT_ALBUMS);
-  const [albumItems, setAlbumItems] = useState<AlbumItem[]>(DEFAULT_ALBUM_ITEMS);
+  const [albumItems, setAlbumItems] = useState<AlbumItem[]>(
+    __DEV__ ? DEFAULT_ALBUM_ITEMS : []
+  );
   const [giftIdeas, setGiftIdeas] = useState<GiftIdea[]>([]);
-  const [dailyQuestion, setDailyQuestion] = useState<DailyQuestionState>({
-    index: 0,
-    prompt: DAILY_PROMPTS[0],
-    partnerAnswer: 'When you sent that voice note before my exam without me even asking.',
-  });
+  const [dailyQuestion, setDailyQuestion] = useState<DailyQuestionState>(
+    __DEV__
+      ? {
+          index: 0,
+          prompt: DAILY_PROMPTS[0],
+          partnerAnswer:
+            'When you sent that voice note before my exam without me even asking.',
+        }
+      : {
+          index: 0,
+          prompt: DAILY_PROMPTS[0],
+        }
+  );
   const [promptHistory, setPromptHistory] = useState<DailyPromptEntry[]>([]);
-  const [squeeze, setSqueeze] = useState<SqueezeState>({
-    lastFrom: 'partner',
-    lastType: 'squeeze',
-    lastAt: new Date(Date.now() - 8 * 60000).toISOString(),
-    countToday: 3,
-  });
-  const [glimpses, setGlimpses] = useState<PhotoDrop[]>([
-    {
-      id: 'pd-1',
-      sender: 'partner',
-      caption: 'Desk coffee while thinking of you',
-      createdAt: new Date(Date.now() - 25 * 60000).toISOString(),
-      expiresAt: new Date(Date.now() + 23.5 * 3600000).toISOString(),
-    },
-  ]);
+  const [squeeze, setSqueeze] = useState<SqueezeState>(
+    __DEV__
+      ? {
+          lastFrom: 'partner',
+          lastType: 'squeeze',
+          lastAt: new Date(Date.now() - 8 * 60000).toISOString(),
+          countToday: 3,
+        }
+      : {
+          countToday: 0,
+        }
+  );
+  const [glimpses, setGlimpses] = useState<PhotoDrop[]>(
+    __DEV__
+      ? [
+          {
+            id: 'pd-1',
+            sender: 'partner',
+            caption: 'Desk coffee while thinking of you',
+            createdAt: new Date(Date.now() - 25 * 60000).toISOString(),
+            expiresAt: new Date(Date.now() + 23.5 * 3600000).toISOString(),
+          },
+        ]
+      : []
+  );
   const photoDrop = glimpses[0] ?? null;
-  const [meetupItems, setMeetupItems] = useState<MeetupItem[]>(DEFAULT_MEETUP_ITEMS);
-  const [partnerFacts, setPartnerFacts] = useState<PartnerFact[]>(DEFAULT_PARTNER_FACTS);
-  const [savedLinks, setSavedLinks] = useState<SavedLinkItem[]>(DEFAULT_SAVED_LINKS);
-  const [wishList, setWishList] = useState<WishItem[]>(DEFAULT_WISH_LIST);
+  const [meetupItems, setMeetupItems] = useState<MeetupItem[]>(
+    __DEV__ ? DEFAULT_MEETUP_ITEMS : []
+  );
+  const [partnerFacts, setPartnerFacts] = useState<PartnerFact[]>(
+    __DEV__ ? DEFAULT_PARTNER_FACTS : []
+  );
+  const [savedLinks, setSavedLinks] = useState<SavedLinkItem[]>(
+    __DEV__ ? DEFAULT_SAVED_LINKS : []
+  );
+  const [wishList, setWishList] = useState<WishItem[]>(
+    __DEV__ ? DEFAULT_WISH_LIST : []
+  );
   const roomKeyRef = useRef<string | null>(null);
 
   // Hydrate persisted state on launch — load directly into the app for now
@@ -442,66 +470,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       wifiOnlyHDUpload: true,
       autoCacheCapMB: 300,
       parentsAround: false,
-      myMood: 'Missing you',
-      partnerMood:
-        payload.rolePreset === 'boy' ? 'A little stressed' : 'Thinking of you',
+      myMood: __DEV__ ? 'Missing you' : '',
+      partnerMood: __DEV__
+        ? payload.rolePreset === 'boy'
+          ? 'A little stressed'
+          : 'Thinking of you'
+        : '',
       partnerAvailability: 'free',
-      partnerBatteryPct: 64,
-      partnerCity: 'Mumbai',
-      partnerWeather: '27°C · Clear',
+      partnerBatteryPct: __DEV__ ? 64 : 0,
+      partnerCity: __DEV__ ? 'Mumbai' : '',
+      partnerWeather: __DEV__ ? '27°C · Clear' : '',
       devModeEnabled: __DEV__,
     };
 
     const cs = defaultCheatSheet(payload.rolePreset);
-    const dt = defaultDates();
+    const dt = __DEV__ ? defaultDates() : [];
 
-    // Seed two real E2EE starter messages (including a gift hint to demo Secret Gift Radar!)
-    const welcomeText = `Hey ${newProfile.myName} ❤️ Our private space is live & end-to-end encrypted.`;
-    const hintText =
-      payload.rolePreset === 'boy'
-        ? "Btw I've been eyeing that white oversized hoodie all week 🥺"
-        : "Btw my favorite cold brew tumbler broke today 😅";
+    // Only seed sample chat & gift items in __DEV__; production starts completely clean
+    const starterMessages: ChatMessage[] = __DEV__
+      ? (() => {
+          const welcomeText = `Hey ${newProfile.myName} ❤️ Our private space is live & end-to-end encrypted.`;
+          const hintText =
+            payload.rolePreset === 'boy'
+              ? "Btw I've been eyeing that white oversized hoodie all week 🥺"
+              : 'Btw my favorite cold brew tumbler broke today 😅';
+          const enc1 = encryptWithRoomKey(welcomeText, roomKey);
+          const enc2 = encryptWithRoomKey(hintText, roomKey);
+          return [
+            {
+              id: 'm-1',
+              sender: 'partner',
+              text: welcomeText,
+              ciphertext: enc1.ciphertext,
+              nonce: enc1.nonce,
+              createdAt: new Date(Date.now() - 3600_000).toISOString(),
+              messageType: 'text',
+            },
+            {
+              id: 'm-2',
+              sender: 'partner',
+              text: hintText,
+              ciphertext: enc2.ciphertext,
+              nonce: enc2.nonce,
+              createdAt: new Date(Date.now() - 1200_000).toISOString(),
+              messageType: 'text',
+            },
+          ];
+        })()
+      : [];
 
-    const enc1 = encryptWithRoomKey(welcomeText, roomKey);
-    const enc2 = encryptWithRoomKey(hintText, roomKey);
+    const starterGifts: GiftIdea[] = __DEV__
+      ? [
+          {
+            id: 'g-1',
+            idea: 'Iced caramel latte & dark chocolate',
+            sourceQuote: 'Btw I have been eyeing that white oversized hoodie',
+            detectedAt: 'Today · Sample',
+            isDone: false,
+          },
+        ]
+      : [];
 
-    const starterMessages: ChatMessage[] = [
-      {
-        id: 'm-1',
-        sender: 'partner',
-        text: welcomeText,
-        ciphertext: enc1.ciphertext,
-        nonce: enc1.nonce,
-        createdAt: new Date(Date.now() - 3600_000).toISOString(),
-        messageType: 'text',
-      },
-      {
-        id: 'm-2',
-        sender: 'partner',
-        text: hintText,
-        ciphertext: enc2.ciphertext,
-        nonce: enc2.nonce,
-        createdAt: new Date(Date.now() - 1200_000).toISOString(),
-        messageType: 'text',
-      },
-    ];
-
-    const starterGifts: GiftIdea[] = [
-      {
-        id: 'g-1',
-        idea: 'Iced caramel latte & dark chocolate',
-        sourceQuote: hintText,
-        detectedAt: 'Today · Sample',
-        isDone: false,
-      },
-    ];
+    const starterAlbumItems = __DEV__ ? DEFAULT_ALBUM_ITEMS : [];
 
     setProfile(newProfile);
     setCheatSheet(cs);
     setDates(dt);
     setMessages(starterMessages);
     setAlbums(DEFAULT_ALBUMS);
-    setAlbumItems(DEFAULT_ALBUM_ITEMS);
+    setAlbumItems(starterAlbumItems);
     setGiftIdeas(starterGifts);
 
     await Promise.all([
@@ -512,7 +549,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(DEFAULT_ALBUMS)),
       AsyncStorage.setItem(
         STORAGE_KEYS.ALBUM_ITEMS,
-        JSON.stringify(DEFAULT_ALBUM_ITEMS)
+        JSON.stringify(starterAlbumItems)
       ),
       AsyncStorage.setItem(STORAGE_KEYS.GIFTS, JSON.stringify(starterGifts)),
     ]);
@@ -2126,6 +2163,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setProfile(null);
     setMessages([]);
     setGiftIdeas([]);
+    setDates([]);
+    setAlbumItems([]);
+    setGlimpses([]);
+    setMeetupItems([]);
+    setPartnerFacts([]);
+    setSavedLinks([]);
+    setWishList([]);
+    setPromptHistory([]);
+    setSqueeze({ countToday: 0 });
+    setDailyQuestion({ index: 0, prompt: DAILY_PROMPTS[0] });
     setUnlockState('onboarding');
   }, []);
 

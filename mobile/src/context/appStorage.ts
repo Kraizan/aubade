@@ -104,7 +104,7 @@ export async function loadWorkspaceFromStorage(
   return {
     profile,
     cheatSheet: cs ? JSON.parse(cs) : defaultCheatSheet(profile.rolePreset),
-    dates: dt ? JSON.parse(dt) : defaultDates(),
+    dates: dt ? JSON.parse(dt) : (__DEV__ ? defaultDates() : []),
     messages,
     albums: al ? JSON.parse(al) : null,
     albumItems: ai ? JSON.parse(ai) : null,
