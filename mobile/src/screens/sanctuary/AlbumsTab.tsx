@@ -26,12 +26,13 @@ import { formatDuration } from '../../utils/formatters';
 
 interface AlbumsTabProps {
   onGoToChat?: () => void;
+  isActive?: boolean;
 }
 
 type MediaFilter = 'all' | 'photo' | 'video' | 'note' | 'voice';
 type AddMode = 'media' | 'note' | 'voice';
 
-export const AlbumsTab: React.FC<AlbumsTabProps> = ({ onGoToChat }) => {
+export const AlbumsTab: React.FC<AlbumsTabProps> = ({ onGoToChat, isActive = true }) => {
   const {
     albums,
     albumItems,
@@ -59,7 +60,7 @@ export const AlbumsTab: React.FC<AlbumsTabProps> = ({ onGoToChat }) => {
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    if (!openAlbumId) return;
+    if (!isActive || !openAlbumId) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       setOpenAlbumId(null);
       setSearchOpen(false);
@@ -68,7 +69,7 @@ export const AlbumsTab: React.FC<AlbumsTabProps> = ({ onGoToChat }) => {
       return true;
     });
     return () => sub.remove();
-  }, [openAlbumId]);
+  }, [isActive, openAlbumId]);
 
   // Add memory sheet
   const [addOpen, setAddOpen] = useState(false);

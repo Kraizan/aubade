@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { BackHandler, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -12,6 +12,11 @@ import { AlbumsTab } from './AlbumsTab';
 import { DatesTab } from './DatesTab';
 import { SettingsTab } from './SettingsTab';
 
+const MemoHomeTab = React.memo(HomeTab);
+const MemoChatTab = React.memo(ChatTab);
+const MemoAlbumsTab = React.memo(AlbumsTab);
+const MemoDatesTab = React.memo(DatesTab);
+
 type TabId = 'home' | 'chat' | 'albums' | 'dates';
 
 export const SanctuaryShell: React.FC = () => {
@@ -22,7 +27,18 @@ export const SanctuaryShell: React.FC = () => {
     setActiveSanctuaryTab,
   } = useApp();
   const [tab, setTab] = useState<TabId>('home');
+  const [visitedTabs, setVisitedTabs] = useState<Record<TabId, boolean>>({
+    home: true,
+    chat: false,
+    albums: false,
+    dates: false,
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const switchTab = useCallback((nextTab: TabId) => {
+    setTab(nextTab);
+    setVisitedTabs((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
+  }, []);
 
   useEffect(() => {
     setActiveSanctuaryTab(settingsOpen ? 'home' : tab);
@@ -42,13 +58,13 @@ export const SanctuaryShell: React.FC = () => {
         return true;
       }
       if (tab !== 'home') {
-        setTab('home');
+        switchTab('home');
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [tab, settingsOpen]);
+  }, [tab, settingsOpen, switchTab]);
   const mode = profile?.themeMode ?? 'light';
   const theme = getCoupleTheme(profile?.rolePreset, mode);
 
@@ -134,32 +150,55 @@ export const SanctuaryShell: React.FC = () => {
       </View>
 
       <View style={styles.content}>
-        {tab === 'home' && (
-          <HomeTab
-            onGoToChat={() => setTab('chat')}
+        <View
+          style={[styles.tabPane, tab !== 'home' && styles.tabPaneHidden]}
+          pointerEvents={tab === 'home' ? 'auto' : 'none'}
+        >
+          <MemoHomeTab
+            onGoToChat={() => switchTab('chat')}
             onDiscussInChat={(quote) => {
               setPendingChatQuote({ id: `prompt-${Date.now()}`, ...quote });
-              setTab('chat');
+              switchTab('chat');
             }}
-            onGoToDates={() => setTab('dates')}
+            onGoToDates={() => switchTab('dates')}
           />
+        </View>
+        {visitedTabs.chat && (
+          <View
+            style={[styles.tabPane, tab !== 'chat' && styles.tabPaneHidden]}
+            pointerEvents={tab === 'chat' ? 'auto' : 'none'}
+          >
+            <MemoChatTab
+              focusMessageId={focusMessageId}
+              onClearFocusMessage={() => setFocusMessageId(null)}
+              pendingQuote={pendingChatQuote}
+              onClearPendingQuote={() => setPendingChatQuote(null)}
+            />
+          </View>
         )}
-        {tab === 'chat' && (
-          <ChatTab
-            focusMessageId={focusMessageId}
-            onClearFocusMessage={() => setFocusMessageId(null)}
-            pendingQuote={pendingChatQuote}
-            onClearPendingQuote={() => setPendingChatQuote(null)}
-          />
+        {visitedTabs.albums && (
+          <View
+            style={[styles.tabPane, tab !== 'albums' && styles.tabPaneHidden]}
+            pointerEvents={tab === 'albums' ? 'auto' : 'none'}
+          >
+            <MemoAlbumsTab
+              onGoToChat={() => switchTab('chat')}
+              isActive={tab === 'albums'}
+            />
+          </View>
         )}
-        {tab === 'albums' && <AlbumsTab onGoToChat={() => setTab('chat')} />}
-        {tab === 'dates' && (
-          <DatesTab
-            onJumpToMessage={(msgId) => {
-              setFocusMessageId(msgId);
-              setTab('chat');
-            }}
-          />
+        {visitedTabs.dates && (
+          <View
+            style={[styles.tabPane, tab !== 'dates' && styles.tabPaneHidden]}
+            pointerEvents={tab === 'dates' ? 'auto' : 'none'}
+          >
+            <MemoDatesTab
+              onJumpToMessage={(msgId) => {
+                setFocusMessageId(msgId);
+                switchTab('chat');
+              }}
+            />
+          </View>
         )}
       </View>
 
@@ -178,7 +217,7 @@ export const SanctuaryShell: React.FC = () => {
                 onPress={() => {
                   if (tab !== t.id) {
                     Haptics.selectionAsync().catch(() => {});
-                    setTab(t.id);
+                    switchTab(t.id);
                   }
                 }}
                 activeOpacity={0.75}
@@ -255,6 +294,8 @@ const styles = StyleSheet.create({
   },
   devText: { fontSize: 12, fontWeight: '500' },
   content: { flex: 1 },
+  tabPane: { flex: 1 },
+  tabPaneHidden: { display: 'none' },
   dockOuter: {
     borderTopWidth: 1,
     paddingHorizontal: 12,
