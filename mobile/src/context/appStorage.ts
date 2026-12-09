@@ -1,0 +1,195 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  Album,
+  AlbumItem,
+  ChatMessage,
+  DailyPromptEntry,
+  DailyQuestionState,
+  DateEvent,
+  GiftIdea,
+  MeetupItem,
+  PartnerCheatSheet,
+  PartnerFact,
+  PhotoDrop,
+  SavedLinkItem,
+  SqueezeState,
+  UserProfile,
+  WishItem,
+} from '../types/app';
+import {
+  decryptWithRoomKey,
+  encryptWithRoomKey,
+  generatePartnerCode,
+  generateRecoveryPhrase,
+} from '../services/crypto';
+import {
+  defaultCheatSheet,
+  defaultDates,
+  STORAGE_KEYS,
+} from '../constants/defaults';
+
+export const SECURE_KEYS = {
+  ROOM_KEY: 'tf_room_master_key',
+  REAL_PIN_HASH: 'tf_real_pin_hash',
+  DECOY_PIN_HASH: 'tf_decoy_pin_hash',
+  PIN_SALT: 'tf_pin_salt',
+  IDENTITY_SK: 'tf_identity_secret_key',
+};
+
+export interface HydratedWorkspace {
+  profile: UserProfile;
+  cheatSheet: PartnerCheatSheet;
+  dates: DateEvent[];
+  messages: ChatMessage[];
+  albums: Album[] | null;
+  albumItems: AlbumItem[] | null;
+  giftIdeas: GiftIdea[] | null;
+  dailyQuestion: DailyQuestionState | null;
+  squeeze: SqueezeState | null;
+  glimpses: PhotoDrop[] | null;
+  meetupItems: MeetupItem[] | null;
+  partnerFacts: PartnerFact[] | null;
+  savedLinks: SavedLinkItem[] | null;
+  wishList: WishItem[] | null;
+  promptHistory: DailyPromptEntry[] | null;
+}
+
+export async function loadWorkspaceFromStorage(
+  savedProfileJson: string,
+  roomKey: string | null
+): Promise<HydratedWorkspace> {
+  const profile: UserProfile = JSON.parse(savedProfileJson);
+  const [cs, dt, ms, al, ai, gf, dq, sq, pd, mu, pf, sl, wl, ph] =
+    await Promise.all([
+      AsyncStorage.getItem(STORAGE_KEYS.CHEAT_SHEET),
+      AsyncStorage.getItem(STORAGE_KEYS.DATES),
+      AsyncStorage.getItem(STORAGE_KEYS.MESSAGES),
+      AsyncStorage.getItem(STORAGE_KEYS.ALBUMS),
+      AsyncStorage.getItem(STORAGE_KEYS.ALBUM_ITEMS),
+      AsyncStorage.getItem(STORAGE_KEYS.GIFTS),
+      AsyncStorage.getItem(STORAGE_KEYS.DAILY_Q),
+      AsyncStorage.getItem(STORAGE_KEYS.SQUEEZE),
+      AsyncStorage.getItem(STORAGE_KEYS.PHOTO_DROP),
+      AsyncStorage.getItem(STORAGE_KEYS.MEETUP_LIST),
+      AsyncStorage.getItem(STORAGE_KEYS.PARTNER_FACTS),
+      AsyncStorage.getItem(STORAGE_KEYS.SAVED_LINKS),
+      AsyncStorage.getItem(STORAGE_KEYS.WISH_LIST),
+      AsyncStorage.getItem(STORAGE_KEYS.PROMPT_HISTORY),
+    ]);
+
+  let messages: ChatMessage[] = [];
+  if (ms) {
+    const rawMsgs: ChatMessage[] = JSON.parse(ms);
+    messages = roomKey
+      ? rawMsgs.map((m) => ({
+          ...m,
+          text: decryptWithRoomKey(m.ciphertext, m.nonce, roomKey) ?? m.text,
+        }))
+      : rawMsgs;
+  }
+
+  let glimpses: PhotoDrop[] | null = null;
+  if (pd) {
+    const parsedPd = JSON.parse(pd);
+    const list: PhotoDrop[] = Array.isArray(parsedPd) ? parsedPd : [parsedPd];
+    const nowMs = Date.now();
+    glimpses = list.filter((g) => {
+      const exp = g.expiresAt
+        ? new Date(g.expiresAt).getTime()
+        : new Date(g.createdAt).getTime() + 86400000;
+      return exp > nowMs;
+    });
+  }
+
+  return {
+    profile,
+    cheatSheet: cs ? JSON.parse(cs) : defaultCheatSheet(profile.rolePreset),
+    dates: dt ? JSON.parse(dt) : defaultDates(),
+    messages,
+    albums: al ? JSON.parse(al) : null,
+    albumItems: ai ? JSON.parse(ai) : null,
+    giftIdeas: gf ? JSON.parse(gf) : null,
+    dailyQuestion: dq ? JSON.parse(dq) : null,
+    squeeze: sq ? JSON.parse(sq) : null,
+    glimpses,
+    meetupItems: mu ? JSON.parse(mu) : null,
+    partnerFacts: pf ? JSON.parse(pf) : null,
+    savedLinks: sl ? JSON.parse(sl) : null,
+    wishList: wl ? JSON.parse(wl) : null,
+    promptHistory: ph ? JSON.parse(ph) : null,
+  };
+}
+
+export async function createStarterWorkspace(roomKey: string) {
+  const starterProfile: UserProfile = {
+    myName: 'Aarav',
+    partnerName: 'Meera',
+    rolePreset: 'boy',
+    themeMode: 'light',
+    disguiseTheme: 'puzzle',
+    partnerCode: generatePartnerCode(),
+    isPaired: true,
+    recoveryPhrase: generateRecoveryPhrase(),
+    aiCooldownEnabled: true,
+    aiGiftRadarEnabled: true,
+    aiSensitivity: 'medium',
+    wifiOnlyHDUpload: true,
+    autoCacheCapMB: 300,
+    parentsAround: false,
+    myMood: 'Missing you',
+    partnerMood: 'A little tired',
+    partnerAvailability: 'free',
+    partnerBatteryPct: 68,
+    partnerCity: 'Mumbai',
+    partnerWeather: '27°C · Clear',
+    devModeEnabled: __DEV__,
+  };
+
+  const cheatSheet = defaultCheatSheet('boy');
+  const dates = defaultDates();
+  const m1Text = 'Hey! Just got done with class, missing you.';
+  const m2Text = "Btw I've been eyeing that white oversized hoodie all week";
+  const enc1 = encryptWithRoomKey(m1Text, roomKey);
+  const enc2 = encryptWithRoomKey(m2Text, roomKey);
+
+  const messages: ChatMessage[] = [
+    {
+      id: 'm-1',
+      sender: 'partner',
+      text: m1Text,
+      ciphertext: enc1.ciphertext,
+      nonce: enc1.nonce,
+      createdAt: new Date(Date.now() - 3600_000).toISOString(),
+      messageType: 'text',
+    },
+    {
+      id: 'm-2',
+      sender: 'partner',
+      text: m2Text,
+      ciphertext: enc2.ciphertext,
+      nonce: enc2.nonce,
+      createdAt: new Date(Date.now() - 1200_000).toISOString(),
+      messageType: 'text',
+    },
+  ];
+
+  const giftIdeas: GiftIdea[] = [
+    {
+      id: 'g-1',
+      idea: 'White oversized hoodie',
+      sourceQuote: m2Text,
+      detectedAt: 'Today',
+      isDone: false,
+    },
+  ];
+
+  await Promise.all([
+    AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(starterProfile)),
+    AsyncStorage.setItem(STORAGE_KEYS.CHEAT_SHEET, JSON.stringify(cheatSheet)),
+    AsyncStorage.setItem(STORAGE_KEYS.DATES, JSON.stringify(dates)),
+    AsyncStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(messages)),
+    AsyncStorage.setItem(STORAGE_KEYS.GIFTS, JSON.stringify(giftIdeas)),
+  ]);
+
+  return { profile: starterProfile, cheatSheet, dates, messages, giftIdeas };
+}

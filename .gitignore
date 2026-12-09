@@ -1,0 +1,10 @@
+.env
+**/.env
+**/.env.*
+!**/env.example
+**/node_modules/
+**/.expo/
+dist/
+backend/dist/
+supabase/.temp/
+.DS_Store
