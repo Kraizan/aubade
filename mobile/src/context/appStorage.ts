@@ -32,6 +32,7 @@ import {
   DEFAULT_WISH_LIST,
   defaultCheatSheet,
   defaultDates,
+  emptyCheatSheet,
   STORAGE_KEYS,
 } from '../constants/defaults';
 
@@ -110,7 +111,11 @@ export async function loadWorkspaceFromStorage(
 
   return {
     profile,
-    cheatSheet: cs ? JSON.parse(cs) : defaultCheatSheet(profile.rolePreset),
+    cheatSheet: cs
+      ? JSON.parse(cs)
+      : __DEV__
+        ? defaultCheatSheet(profile.rolePreset)
+        : emptyCheatSheet(),
     dates: dt ? JSON.parse(dt) : (__DEV__ ? defaultDates() : []),
     messages,
     albums: al ? JSON.parse(al) : null,
@@ -205,7 +210,9 @@ export function getInitialWorkspaceDefaults(includeDevSeeds: boolean) {
   return {
     dates: includeDevSeeds ? defaultDates() : ([] as DateEvent[]),
     messages: [] as ChatMessage[],
-    albums: DEFAULT_ALBUMS,
+    albums: includeDevSeeds
+      ? DEFAULT_ALBUMS
+      : DEFAULT_ALBUMS.map((a) => ({ ...a, itemCount: 0 })),
     albumItems: includeDevSeeds ? DEFAULT_ALBUM_ITEMS : ([] as AlbumItem[]),
     giftIdeas: [] as GiftIdea[],
     dailyQuestion: (includeDevSeeds

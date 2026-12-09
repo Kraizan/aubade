@@ -82,6 +82,7 @@ import {
   DEFAULT_WISH_LIST,
   defaultCheatSheet,
   defaultDates,
+  emptyCheatSheet,
   STORAGE_KEYS,
 } from '../constants/defaults';
 
@@ -298,7 +299,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           if (w.squeeze) setSqueeze(w.squeeze);
           if (w.glimpses) setGlimpses(w.glimpses);
           if (w.partnerFacts) setPartnerFacts(w.partnerFacts);
-          const baseLinks = w.savedLinks ?? DEFAULT_SAVED_LINKS;
+          const baseLinks =
+            w.savedLinks ?? (__DEV__ ? DEFAULT_SAVED_LINKS : []);
           const withDevSeeds =
             __DEV__ && !baseLinks.some((l) => l.id === 'sl-3')
               ? [
@@ -454,8 +456,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       devModeEnabled: __DEV__,
     };
 
-    const cs = defaultCheatSheet(payload.rolePreset);
-    const dt = __DEV__ ? defaultDates() : [];
+    const onboardingDefaults = getInitialWorkspaceDefaults(__DEV__);
+    const cs = __DEV__ ? defaultCheatSheet(payload.rolePreset) : emptyCheatSheet();
+    const dt = onboardingDefaults.dates;
 
     // Only seed sample chat & gift items in __DEV__; production starts completely clean
     const starterMessages: ChatMessage[] = __DEV__
@@ -502,22 +505,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         ]
       : [];
 
-    const starterAlbumItems = __DEV__ ? DEFAULT_ALBUM_ITEMS : [];
+    const starterAlbumItems = onboardingDefaults.albumItems;
 
     setProfile(newProfile);
     setCheatSheet(cs);
     setDates(dt);
     setMessages(starterMessages);
-    setAlbums(DEFAULT_ALBUMS);
+    setAlbums(onboardingDefaults.albums);
     setAlbumItems(starterAlbumItems);
     setGiftIdeas(starterGifts);
+    setDailyQuestion(onboardingDefaults.dailyQuestion);
+    setPromptHistory(onboardingDefaults.promptHistory);
+    setSqueeze(onboardingDefaults.squeeze);
+    setGlimpses(onboardingDefaults.glimpses);
+    setMeetupItems(onboardingDefaults.meetupItems);
+    setPartnerFacts(onboardingDefaults.partnerFacts);
+    setSavedLinks(onboardingDefaults.savedLinks);
+    setWishList(onboardingDefaults.wishList);
 
     await persistOnboardingWorkspace({
       profile: newProfile,
       cheatSheet: cs,
       dates: dt,
       messages: starterMessages,
-      albums: DEFAULT_ALBUMS,
+      albums: onboardingDefaults.albums,
       albumItems: starterAlbumItems,
       giftIdeas: starterGifts,
     });

@@ -162,6 +162,18 @@ export const DEFAULT_WISH_LIST: WishItem[] = [
   },
 ];
 
+export function emptyCheatSheet(): PartnerCheatSheet {
+  return {
+    favoriteSnacks: '',
+    favoriteFlowersOrGift: '',
+    coffeeOrDrinkOrder: '',
+    comfortWhenStressed: '',
+    sizes: '',
+    currentCraving: '',
+    howToCheerUp: '',
+  };
+}
+
 export function defaultCheatSheet(role: RolePreset): PartnerCheatSheet {
   if (role === 'boy') {
     return {
