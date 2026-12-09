@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  Image,
   Keyboard,
   LayoutAnimation,
   Platform,
@@ -23,6 +22,7 @@ import { DS, TYPOGRAPHY } from '../../theme/designSystem';
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
+import { ClicksSection } from '../../components/home/ClicksSection';
 import { ClickStoryModal } from '../../components/home/ClickStoryModal';
 import { CoupleConnectionCard } from '../../components/home/CoupleConnectionCard';
 import { DailyPromptCard } from '../../components/home/DailyPromptCard';
@@ -299,184 +299,22 @@ export const HomeTab: React.FC<{
       </View>
 
       {/* 3. Clicks — 24h Temporary Photo Stories */}
-      <View style={styles.glimpseSection}>
-        <View style={styles.sectionHeader}>
-          <View style={{ flex: 1, minWidth: 0, paddingRight: 12 }}>
-            <Text style={[styles.clicksTitle, { color: theme.text }]} numberOfLines={1}>
-              Clicks{glimpses.length > 0 ? ` (${glimpses.length})` : ''}
-            </Text>
-            <Text style={[styles.glimpseSubLabel, { color: theme.textMuted }]} numberOfLines={1}>
-              Expires after 24 hours unless saved
-            </Text>
-          </View>
-          <View style={[styles.glimpseAddGroup, { flexShrink: 0 }]}>
-            <TouchableOpacity
-              style={[styles.glimpseAddChip, { backgroundColor: theme.primarySoft }]}
-              onPress={() => setClickMenuOpen(true)}
-            >
-              <Ionicons name="camera-outline" size={16} color={theme.primary} />
-              <Text style={[styles.glimpseAddText, { color: theme.primary }]}>
-                Add click
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Featured Latest Glimpse Card */}
-        <TouchableOpacity
-          activeOpacity={0.94}
-          onPress={() => {
-            setGlimpseIdx(0);
-            setGlimpseOpen(true);
-          }}
-          style={[
-            styles.glimpseHeroCard,
-            { backgroundColor: theme.surface },
-            softShadow,
-          ]}
-        >
-          {photoDrop?.uri ? (
-            <View style={styles.polaroidWrap}>
-              <View style={styles.glimpseHeroMedia}>
-                <Image source={{ uri: photoDrop.uri }} style={styles.glimpseHeroImg} />
-                <View style={styles.glimpseHeroOverlayTop}>
-                  <View style={styles.glimpseBadgeDark}>
-                    <Text style={styles.glimpseBadgeText}>
-                      {photoDrop.sender === 'me' ? 'You' : `From ${profile.partnerName}`}
-                    </Text>
-                  </View>
-                  <View style={styles.glimpseBadgeDark}>
-                    <Ionicons name="time-outline" size={11} color="#FFFFFF" />
-                    <Text style={styles.glimpseBadgeText}>
-                      {formatExpiresIn(photoDrop.expiresAt, photoDrop.createdAt)}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              <View style={styles.polaroidFooter}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.polaroidCaption, { color: theme.text }]} numberOfLines={2}>
-                    {photoDrop.caption || 'Captured for you'}
-                  </Text>
-                  <Text style={[styles.polaroidMeta, { color: theme.textMuted }]}>
-                    {formatAgo(photoDrop.createdAt)}
-                    {glimpses.length > 1 ? ` · Tap to view all ${glimpses.length}` : ''}
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  style={[
-                    styles.polaroidSaveBtn,
-                    {
-                      backgroundColor: photoDrop.savedToAlbum
-                        ? '#10B981'
-                        : theme.primarySoft,
-                    },
-                  ]}
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    saveGlimpseToAlbum(photoDrop.id);
-                  }}
-                  disabled={Boolean(photoDrop.savedToAlbum)}
-                >
-                  <Ionicons
-                    name={photoDrop.savedToAlbum ? 'checkmark' : 'bookmark-outline'}
-                    size={16}
-                    color={photoDrop.savedToAlbum ? '#FFFFFF' : theme.primary}
-                  />
-                </TouchableOpacity>
-              </View>
-            </View>
-          ) : (
-            <View style={[styles.polaroidEmpty, { backgroundColor: theme.surfaceAlt }]}>
-              <Ionicons name="camera-outline" size={30} color={theme.primary} />
-              <Text style={[styles.emptyPhotoTitle, { color: theme.text }]}>
-                {photoDrop ? `“${photoDrop.caption}”` : 'Send a 24h Click'}
-              </Text>
-              <Text style={[styles.emptyPhotoSub, { color: theme.textMuted }]}>
-                {photoDrop
-                  ? `${photoDrop.sender === 'me' ? 'You' : profile.partnerName} · ${formatExpiresIn(photoDrop.expiresAt, photoDrop.createdAt)}`
-                  : `Snap a quick moment for ${profile.partnerName}'s home screen`}
-              </Text>
-            </View>
-          )}
-        </TouchableOpacity>
-
-        {/* Horizontal Strip of Active 24h Clicks (shown when there are 2+ clicks) */}
-        {glimpses.length > 1 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.glimpseTray}
-          >
-            {glimpses.map((g, i) => (
-              <TouchableOpacity
-                key={g.id}
-                activeOpacity={0.85}
-                onPress={() => {
-                  setGlimpseIdx(i);
-                  setGlimpseOpen(true);
-                }}
-                style={styles.glimpseThumbWrap}
-              >
-                <View
-                  style={[
-                    styles.glimpseThumbRing,
-                    {
-                      borderColor:
-                        g.sender === 'partner' ? theme.primary : theme.divider,
-                    },
-                  ]}
-                >
-                  {g.uri ? (
-                    <Image source={{ uri: g.uri }} style={styles.glimpseThumbImg} />
-                  ) : (
-                    <View
-                      style={[
-                        styles.glimpseThumbImg,
-                        {
-                          backgroundColor: theme.surfaceAlt,
-                          justifyContent: 'center',
-                          alignItems: 'center',
-                        },
-                      ]}
-                    >
-                      <Ionicons name="camera-outline" size={18} color={theme.primary} />
-                    </View>
-                  )}
-                  {g.savedToAlbum && (
-                    <View style={styles.glimpseThumbSavedBadge}>
-                      <Ionicons name="bookmark" size={9} color="#FFFFFF" />
-                    </View>
-                  )}
-                </View>
-                <Text
-                  style={[styles.glimpseThumbLabel, { color: theme.textMuted }]}
-                  numberOfLines={1}
-                >
-                  {g.sender === 'me' ? 'You' : profile.partnerName}
-                </Text>
-              </TouchableOpacity>
-            ))}
-            <TouchableOpacity
-              style={styles.glimpseThumbWrap}
-              onPress={() => handleSendGlimpse('camera')}
-            >
-              <View
-                style={[
-                  styles.glimpseThumbAdd,
-                  { borderColor: theme.divider, backgroundColor: theme.surface },
-                ]}
-              >
-                <Ionicons name="add" size={20} color={theme.primary} />
-              </View>
-              <Text style={[styles.glimpseThumbLabel, { color: theme.textMuted }]}>
-                Add
-              </Text>
-            </TouchableOpacity>
-          </ScrollView>
-        )}
-      </View>
+      <ClicksSection
+        theme={theme}
+        softShadow={softShadow}
+        partnerName={profile.partnerName}
+        glimpses={glimpses}
+        photoDrop={photoDrop}
+        formatAgo={formatAgo}
+        formatExpiresIn={formatExpiresIn}
+        onOpenClickMenu={() => setClickMenuOpen(true)}
+        onOpenGlimpse={(i) => {
+          setGlimpseIdx(i);
+          setGlimpseOpen(true);
+        }}
+        onSaveGlimpseToAlbum={saveGlimpseToAlbum}
+        onQuickCamera={() => handleSendGlimpse('camera')}
+      />
 
       <View style={[styles.sectionDivider, { backgroundColor: theme.borderHighlight }]} />
 
@@ -604,17 +442,6 @@ const styles = StyleSheet.create({
   connectionVal: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
   connectionPartner: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
   connectionSub: { fontSize: 11 },
-  polaroidWrap: { padding: 12, paddingBottom: 16, gap: 12 },
-  polaroidFooter: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 4 },
-  polaroidCaption: { fontFamily: SERIF_FONT, fontSize: 16, fontWeight: '500' },
-  polaroidMeta: { fontSize: 12, fontWeight: '400', marginTop: 2 },
-  polaroidSaveBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   scroll: { ...DS.screenScroll },
   sectionDivider: { height: 1, marginVertical: 2 },
   statusCompactWrap: { gap: 10 },
@@ -721,146 +548,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  clicksTitle: { ...TYPOGRAPHY.sectionTitle },
   microLabel: { ...TYPOGRAPHY.micro, letterSpacing: 0.4 },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    width: '100%',
-  },
-  glimpseSection: { gap: 10 },
   sectionLink: { fontSize: 12, fontWeight: '700' },
-  glimpseSubLabel: { fontSize: 12, fontWeight: '500', marginTop: 2 },
-  glimpseAddGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  glimpseAddChip: { ...DS.sectionActionBtn },
-  glimpseLibChip: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  glimpseAddText: { ...TYPOGRAPHY.sectionAction },
-  glimpseHeroCard: {
-    borderRadius: 22,
-    overflow: 'hidden',
-  },
-  glimpseHeroMedia: {
-    width: '100%',
-    height: 235,
-    position: 'relative',
-  },
-  glimpseHeroImg: {
-    width: '100%',
-    height: '100%',
-  },
-  glimpseHeroOverlayTop: {
-    position: 'absolute',
-    top: 12,
-    left: 12,
-    right: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  glimpseBadgeDark: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(0,0,0,0.52)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
-  },
-  glimpseBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
-  glimpseHeroOverlayBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    backgroundColor: 'rgba(0,0,0,0.42)',
-  },
-  glimpseHeroCaption: {
-    fontFamily: SERIF_FONT,
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  glimpseHeroMeta: {
-    color: 'rgba(255,255,255,0.78)',
-    fontSize: 11,
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  glimpseSaveBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  glimpseTray: {
-    gap: 10,
-    paddingTop: 4,
-    paddingRight: 8,
-  },
-  glimpseThumbWrap: {
-    alignItems: 'center',
-    gap: 4,
-    width: 60,
-  },
-  glimpseThumbRing: {
-    width: 58,
-    height: 58,
-    borderRadius: 18,
-    borderWidth: 2,
-    padding: 2,
-    position: 'relative',
-  },
-  glimpseThumbImg: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 14,
-  },
-  glimpseThumbSavedBadge: {
-    position: 'absolute',
-    bottom: -2,
-    right: -2,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#10B981',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-  },
-  glimpseThumbAdd: {
-    width: 58,
-    height: 58,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  glimpseThumbLabel: { fontSize: 10, fontWeight: '600' },
-  polaroidEmpty: {
-    height: 200,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 20,
-  },
-  emptyPhotoTitle: { fontSize: 15, fontWeight: '700', marginTop: 4 },
-  emptyPhotoSub: { fontSize: 12, fontWeight: '500', textAlign: 'center' },
   journalBlock: {
     borderWidth: 1,
     padding: 18,

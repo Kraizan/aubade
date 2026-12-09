@@ -21,8 +21,7 @@ import { AlbumItem } from '../../types/app';
 import { AddMemorySheet } from '../../components/albums/AddMemorySheet';
 import { MemoryViewerModal } from '../../components/albums/MemoryViewerModal';
 import { LookbackCard } from '../../components/albums/LookbackCard';
-import { BottomSheet } from '../../components/common/BottomSheet';
-import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { AlbumModals } from '../../components/albums/AlbumModals';
 
 interface AlbumsTabProps {
   onGoToChat?: () => void;
@@ -583,43 +582,6 @@ export const AlbumsTab: React.FC<AlbumsTabProps> = ({ onGoToChat }) => {
         <Ionicons name="add" size={26} color={theme.primaryText} />
       </TouchableOpacity>
 
-      {/* Create Album Modal */}
-      <BottomSheet
-        visible={newAlbumOpen}
-        theme={theme}
-        title="New Album"
-        subtitle="Group photos, videos, notes & voice memories"
-        onClose={() => setNewAlbumOpen(false)}
-      >
-        <TextInput
-          style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text }]}
-          placeholder="e.g. Goa Trip, Coffee Dates, Milestones..."
-          placeholderTextColor={theme.textMuted}
-          value={newAlbumTitle}
-          onChangeText={setNewAlbumTitle}
-          onSubmitEditing={handleCreateAlbum}
-          returnKeyType="done"
-          autoFocus
-        />
-        <TouchableOpacity
-          style={[
-            styles.createAlbumBtn,
-            { backgroundColor: newAlbumTitle.trim() ? theme.primary : theme.surfaceAlt, marginTop: 14 },
-          ]}
-          onPress={handleCreateAlbum}
-          disabled={!newAlbumTitle.trim()}
-        >
-          <Text
-            style={[
-              styles.addBtnText,
-              { color: newAlbumTitle.trim() ? theme.primaryText : theme.textMuted },
-            ]}
-          >
-            Create Album
-          </Text>
-        </TouchableOpacity>
-      </BottomSheet>
-
       {/* Add Memory Sheet (Context-aware + Photo/Video/Note/Voice + Import Audio) */}
       <AddMemorySheet
         visible={addOpen}
@@ -657,106 +619,42 @@ export const AlbumsTab: React.FC<AlbumsTabProps> = ({ onGoToChat }) => {
         onItemUpdated={setViewingItem}
       />
 
-      {/* Album Overflow Action Sheet */}
-      <BottomSheet
-        visible={albumMenuOpen}
+      <AlbumModals
         theme={theme}
-        title={activeAlbum?.title ?? 'Album'}
-        onClose={() => setAlbumMenuOpen(false)}
-      >
-        <View style={styles.sheetMenuList}>
-          <TouchableOpacity
-            style={[styles.sheetMenuRow, { backgroundColor: theme.surfaceAlt }]}
-            onPress={() => {
-              setAlbumMenuOpen(false);
-              setAddOpen(true);
-            }}
-          >
-            <Ionicons name="add-circle-outline" size={18} color={theme.primary} />
-            <Text style={[styles.sheetMenuText, { color: theme.primary }]}>Add Memory</Text>
-          </TouchableOpacity>
-
-          {activeAlbum && (
-            <TouchableOpacity
-              style={[styles.sheetMenuRow, { backgroundColor: theme.surfaceAlt }]}
-              onPress={() => {
-                setAlbumMenuOpen(false);
-                setRenameTitle(activeAlbum.title);
-                setRenameOpen(true);
-              }}
-            >
-              <Ionicons name="pencil-outline" size={18} color={theme.text} />
-              <Text style={[styles.sheetMenuText, { color: theme.text }]}>Rename Album</Text>
-            </TouchableOpacity>
-          )}
-
-          {activeAlbum &&
-            activeAlbum.id !== 'alb-fav' &&
-            activeAlbum.id !== 'alb-recent' && (
-              <TouchableOpacity
-                style={[styles.sheetMenuRow, { backgroundColor: theme.surfaceAlt }]}
-                onPress={() => {
-                  setAlbumMenuOpen(false);
-                  setConfirmDeleteAlbumOpen(true);
-                }}
-              >
-                <Ionicons name="trash-outline" size={18} color={theme.dangerText} />
-                <Text style={[styles.sheetMenuText, { color: theme.dangerText }]}>Delete Album</Text>
-              </TouchableOpacity>
-            )}
-        </View>
-      </BottomSheet>
-
-      {/* Rename Album Sheet */}
-      <BottomSheet
-        visible={renameOpen}
-        theme={theme}
-        title="Rename Album"
-        onClose={() => setRenameOpen(false)}
-      >
-        <TextInput
-          style={[
-            styles.input,
-            { backgroundColor: theme.surfaceAlt, color: theme.text },
-          ]}
-          placeholder="Album name"
-          placeholderTextColor={theme.textMuted}
-          value={renameTitle}
-          onChangeText={setRenameTitle}
-          autoFocus
-        />
-        <TouchableOpacity
-          style={[
-            styles.createAlbumBtn,
-            { backgroundColor: renameTitle.trim() ? theme.primary : theme.surfaceAlt, marginTop: 14 },
-          ]}
-          disabled={!renameTitle.trim()}
-          onPress={async () => {
-            if (!activeAlbum || !renameTitle.trim()) return;
-            await renameAlbum(activeAlbum.id, renameTitle.trim());
-            setRenameOpen(false);
-          }}
-        >
-          <Text
-            style={[
-              styles.addBtnText,
-              { color: renameTitle.trim() ? theme.primaryText : theme.textMuted },
-            ]}
-          >
-            Save Name
-          </Text>
-        </TouchableOpacity>
-      </BottomSheet>
-
-      <ConfirmDialog
-        visible={confirmDeleteAlbumOpen}
-        title={`Delete "${activeAlbum?.title ?? 'Album'}"?`}
-        message="Items inside will be moved to Recent Uploads so nothing is lost."
-        confirmLabel="Delete Album"
-        destructive
-        theme={theme}
-        onCancel={() => setConfirmDeleteAlbumOpen(false)}
-        onConfirm={async () => {
+        activeAlbum={activeAlbum}
+        newAlbumOpen={newAlbumOpen}
+        newAlbumTitle={newAlbumTitle}
+        onChangeNewAlbumTitle={setNewAlbumTitle}
+        onCloseNewAlbum={() => setNewAlbumOpen(false)}
+        onCreateAlbum={handleCreateAlbum}
+        albumMenuOpen={albumMenuOpen}
+        onCloseAlbumMenu={() => setAlbumMenuOpen(false)}
+        onOpenAddMemory={() => {
+          setAlbumMenuOpen(false);
+          setAddOpen(true);
+        }}
+        onStartRename={() => {
+          if (!activeAlbum) return;
+          setAlbumMenuOpen(false);
+          setRenameTitle(activeAlbum.title);
+          setRenameOpen(true);
+        }}
+        onRequestDeleteAlbum={() => {
+          setAlbumMenuOpen(false);
+          setConfirmDeleteAlbumOpen(true);
+        }}
+        renameOpen={renameOpen}
+        renameTitle={renameTitle}
+        onChangeRenameTitle={setRenameTitle}
+        onCloseRename={() => setRenameOpen(false)}
+        onSaveRename={async () => {
+          if (!activeAlbum || !renameTitle.trim()) return;
+          await renameAlbum(activeAlbum.id, renameTitle.trim());
+          setRenameOpen(false);
+        }}
+        confirmDeleteAlbumOpen={confirmDeleteAlbumOpen}
+        onCancelDeleteAlbum={() => setConfirmDeleteAlbumOpen(false)}
+        onConfirmDeleteAlbum={async () => {
           if (!activeAlbum) return;
           setConfirmDeleteAlbumOpen(false);
           await deleteAlbum(activeAlbum.id);
@@ -877,16 +775,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
   },
-  sheetMenuList: { gap: 8, paddingBottom: 8 },
-  sheetMenuRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    borderRadius: 12,
-  },
-  sheetMenuText: { fontSize: 15, fontWeight: '500' },
   albumCoverWrap: { position: 'relative' },
   albumCoverImg: { width: '100%', height: 148 },
   albumCoverEmpty: {
@@ -1033,11 +921,6 @@ const styles = StyleSheet.create({
   pickerChipText: { fontSize: 12, fontWeight: '600' },
   input: { borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14 },
   noteTextArea: { minHeight: 96, textAlignVertical: 'top' },
-  createAlbumBtn: {
-    paddingVertical: 13,
-    borderRadius: 14,
-    alignItems: 'center',
-  },
   actionRow: { flexDirection: 'row', gap: 10 },
   addBtn: {
     flex: 1,

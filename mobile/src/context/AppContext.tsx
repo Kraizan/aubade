@@ -7,10 +7,9 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, Platform, Vibration } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
-import * as Haptics from 'expo-haptics';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   AISensitivity,
@@ -48,11 +47,19 @@ import {
   setSecureItem,
 } from '../services/secureStorage';
 import { extractChatInsightsAsync } from '../services/localAI';
+import { playSqueezeHaptic } from './haptics';
+import {
+  DELETED_ALBUM_IDS_KEY,
+  hydrateIncomingAlbumItems,
+  hydratePartnerPhotoDrop,
+  isAlbumItemsPayload,
+  mergeAlbumItemsWithTombstones,
+  mergePhotoDrops,
+} from './cloudHydration';
 import {
   checkPartnerJoinedAndSealKey,
   createCloudCoupleRoom,
   deleteCloudRoom,
-  downloadAndDecryptMedia,
   fetchAndUnsealRoomKey,
   fetchCloudMessages,
   fetchCloudRecords,
@@ -922,7 +929,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const deletedAlbumItemIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    AsyncStorage.getItem('aubade_deleted_album_item_ids')
+    AsyncStorage.getItem(DELETED_ALBUM_IDS_KEY)
       .then((raw) => {
         if (!raw) return;
         const arr = JSON.parse(raw);
@@ -938,66 +945,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const triggerSqueezeHaptic = useCallback(
-    async (type: SqueezeType = 'squeeze', durationMs?: number) => {
-      try {
-        const clampedMs =
-          typeof durationMs === 'number' && durationMs >= 350
-            ? Math.min(12000, Math.max(350, Math.round(durationMs)))
-            : 0;
-
-        if (clampedMs > 0) {
-          const beatInterval = 620;
-          const beats = Math.max(1, Math.round(clampedMs / beatInterval));
-          if (Platform.OS === 'android') {
-            // Pure Vibration.vibrate pattern (do NOT call Haptics.impactAsync on Android, as it cancels Vibration.vibrate!)
-            const pattern: number[] = [0];
-            for (let i = 0; i < beats; i++) {
-              pattern.push(130, 80, 220);
-              if (i < beats - 1) pattern.push(190);
-            }
-            Vibration.vibrate(pattern);
-            return;
-          }
-          for (let i = 0; i < beats; i++) {
-            const offset = i * beatInterval;
-            setTimeout(() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
-              setTimeout(() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
-              }, 130);
-            }, offset);
-          }
-          return;
-        }
-
-        if (Platform.OS === 'android') {
-          if (type === 'tap') {
-            Vibration.vibrate(75);
-          } else if (type === 'hug') {
-            Vibration.vibrate([0, 220, 85, 280]);
-          } else if (type === 'kiss') {
-            Vibration.vibrate([0, 65, 65, 65, 65, 110]);
-          } else {
-            // Rich single lub-dub heartbeat beat (no Haptics call to avoid cancelling Vibration)
-            Vibration.vibrate([0, 130, 80, 220]);
-          }
-        } else {
-          if (type === 'tap') {
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          } else if (type === 'hug') {
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
-          } else if (type === 'kiss') {
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 90);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 180);
-          } else {
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-            setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 130);
-          }
-        }
-      } catch {}
-    },
+    (type: SqueezeType = 'squeeze', durationMs?: number) =>
+      playSqueezeHaptic(type, durationMs),
     []
   );
 
@@ -1215,99 +1164,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           );
           if (inc.myAnswer) maybeNotifyPartnerEvent('daily_prompt');
         } else if (recordType === 'photo_drop' && data) {
-          const inc = data as PhotoDrop;
-          const resolveAndApply = async () => {
-            let resolvedUri = inc.uri;
-            if (
-              inc.storagePath &&
-              inc.fileKey &&
-              inc.fileNonce &&
-              (!resolvedUri || resolvedUri.startsWith('file://'))
-            ) {
-              const dec = await downloadAndDecryptMedia({
-                storagePath: inc.storagePath,
-                fileKeyB64: inc.fileKey,
-                fileNonceB64: inc.fileNonce,
-                mimeType: 'image/jpeg',
-              }).catch(() => null);
-              if (dec) resolvedUri = dec;
-            }
-            setGlimpses((prev) => {
-              const next = [
-                { ...inc, uri: resolvedUri, sender: 'partner' as const },
-                ...prev.filter((g) => g.id !== inc.id),
-              ];
-              AsyncStorage.setItem(STORAGE_KEYS.PHOTO_DROP, JSON.stringify(next)).catch(
-                () => {}
-              );
-              return next;
-            });
-          };
-          resolveAndApply();
+          hydratePartnerPhotoDrop(data as PhotoDrop).then((hydratedDrop) => {
+            setGlimpses((prev) => mergePhotoDrops(prev, hydratedDrop));
+          });
           maybeNotifyPartnerEvent('click');
-        } else if (
-          recordType === 'album_items' &&
-          (Array.isArray(data) ||
-            (data && typeof data === 'object' && Array.isArray((data as { items?: unknown }).items)))
-        ) {
-          const payloadObj = Array.isArray(data)
-            ? { items: data as AlbumItem[], deletedIds: [] as string[] }
-            : (data as { items: AlbumItem[]; deletedIds?: string[] });
-          if (Array.isArray(payloadObj.deletedIds)) {
-            for (const did of payloadObj.deletedIds) {
-              deletedAlbumItemIdsRef.current.add(did);
-            }
-            AsyncStorage.setItem(
-              'aubade_deleted_album_item_ids',
-              JSON.stringify(Array.from(deletedAlbumItemIdsRef.current))
-            ).catch(() => {});
-          }
-          const incoming = payloadObj.items.filter(
-            (it) => !deletedAlbumItemIdsRef.current.has(it.id)
-          );
-          const mergeAlbumItems = async () => {
-            const hydrated = await Promise.all(
-              incoming.map(async (it) => {
-                if (
-                  it.storagePath &&
-                  it.fileKey &&
-                  it.fileNonce &&
-                  (!it.localUri || it.localUri.startsWith('file://'))
-                ) {
-                  const dec = await downloadAndDecryptMedia({
-                    storagePath: it.storagePath,
-                    fileKeyB64: it.fileKey,
-                    fileNonceB64: it.fileNonce,
-                    mimeType: it.mimeType,
-                  }).catch(() => null);
-                  if (dec) return { ...it, localUri: dec, isCachedLocally: true };
-                }
-                return it;
-              })
-            );
-            setAlbumItems((prev) => {
-              const byId = new Map<string, AlbumItem>();
-              for (const p of prev) {
-                if (!deletedAlbumItemIdsRef.current.has(p.id)) byId.set(p.id, p);
-              }
-              for (const h of hydrated) {
-                if (deletedAlbumItemIdsRef.current.has(h.id)) continue;
-                const existing = byId.get(h.id);
-                byId.set(h.id, {
-                  ...h,
-                  localUri: existing?.localUri?.startsWith('file://')
-                    ? existing.localUri
-                    : h.localUri ?? existing?.localUri,
-                });
-              }
-              const next = Array.from(byId.values());
-              AsyncStorage.setItem(STORAGE_KEYS.ALBUM_ITEMS, JSON.stringify(next)).catch(
-                () => {}
+        } else if (recordType === 'album_items' && isAlbumItemsPayload(data)) {
+          hydrateIncomingAlbumItems(data, deletedAlbumItemIdsRef.current).then(
+            (hydrated) => {
+              setAlbumItems((prev) =>
+                mergeAlbumItemsWithTombstones(
+                  prev,
+                  hydrated,
+                  deletedAlbumItemIdsRef.current
+                )
               );
-              return next;
-            });
-          };
-          mergeAlbumItems();
+            }
+          );
         } else if (recordType === 'albums' && Array.isArray(data)) {
           const nextAlbums = data as Album[];
           setAlbums(nextAlbums);
@@ -1399,69 +1271,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             AsyncStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(nextAlbums)).catch(
               () => {}
             );
-          } else if (
-            r.recordType === 'album_items' &&
-            (Array.isArray(r.data) ||
-              (r.data &&
-                typeof r.data === 'object' &&
-                Array.isArray((r.data as { items?: unknown }).items)))
-          ) {
-            const payloadObj = Array.isArray(r.data)
-              ? { items: r.data as AlbumItem[], deletedIds: [] as string[] }
-              : (r.data as { items: AlbumItem[]; deletedIds?: string[] });
-            if (Array.isArray(payloadObj.deletedIds)) {
-              for (const did of payloadObj.deletedIds) {
-                deletedAlbumItemIdsRef.current.add(did);
-              }
-              AsyncStorage.setItem(
-                'aubade_deleted_album_item_ids',
-                JSON.stringify(Array.from(deletedAlbumItemIdsRef.current))
-              ).catch(() => {});
-            }
-            const incoming = payloadObj.items.filter(
-              (it) => !deletedAlbumItemIdsRef.current.has(it.id)
-            );
-            Promise.all(
-              incoming.map(async (it) => {
-                if (
-                  it.storagePath &&
-                  it.fileKey &&
-                  it.fileNonce &&
-                  (!it.localUri || it.localUri.startsWith('file://'))
-                ) {
-                  const dec = await downloadAndDecryptMedia({
-                    storagePath: it.storagePath,
-                    fileKeyB64: it.fileKey,
-                    fileNonceB64: it.fileNonce,
-                    mimeType: it.mimeType,
-                  }).catch(() => null);
-                  if (dec) return { ...it, localUri: dec, isCachedLocally: true };
-                }
-                return it;
-              })
+          } else if (r.recordType === 'album_items' && isAlbumItemsPayload(r.data)) {
+            hydrateIncomingAlbumItems(
+              r.data,
+              deletedAlbumItemIdsRef.current
             ).then((hydrated) => {
-              setAlbumItems((prev) => {
-                const byId = new Map<string, AlbumItem>();
-                for (const p of prev) {
-                  if (!deletedAlbumItemIdsRef.current.has(p.id)) byId.set(p.id, p);
-                }
-                for (const h of hydrated) {
-                  if (deletedAlbumItemIdsRef.current.has(h.id)) continue;
-                  const existing = byId.get(h.id);
-                  byId.set(h.id, {
-                    ...h,
-                    localUri: existing?.localUri?.startsWith('file://')
-                      ? existing.localUri
-                      : h.localUri ?? existing?.localUri,
-                  });
-                }
-                const next = Array.from(byId.values());
-                AsyncStorage.setItem(
-                  STORAGE_KEYS.ALBUM_ITEMS,
-                  JSON.stringify(next)
-                ).catch(() => {});
-                return next;
-              });
+              setAlbumItems((prev) =>
+                mergeAlbumItemsWithTombstones(
+                  prev,
+                  hydrated,
+                  deletedAlbumItemIdsRef.current
+                )
+              );
             });
           } else if (r.recordType === 'photo_drop' && r.data && r.ownerId !== userId) {
             const inc = r.data as PhotoDrop;
@@ -1471,55 +1292,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
               ? new Date(inc.expiresAt).getTime()
               : new Date(inc.createdAt).getTime() + 86400000;
             if (expMs <= Date.now()) continue;
-            (async () => {
-              let resolvedUri = inc.uri;
-              if (
-                inc.storagePath &&
-                inc.fileKey &&
-                inc.fileNonce &&
-                (!resolvedUri || resolvedUri.startsWith('file://'))
-              ) {
-                const dec = await downloadAndDecryptMedia({
-                  storagePath: inc.storagePath,
-                  fileKeyB64: inc.fileKey,
-                  fileNonceB64: inc.fileNonce,
-                  mimeType: 'image/jpeg',
-                }).catch(() => null);
-                if (dec) resolvedUri = dec;
-              }
-              setGlimpses((prev) => {
-                const existing = prev.find((g) => g.id === inc.id);
-                if (
-                  existing &&
-                  existing.uri &&
-                  !existing.uri.startsWith('file://') &&
-                  existing.reaction === inc.reaction &&
-                  existing.savedToAlbum === inc.savedToAlbum
-                ) {
-                  return prev;
-                }
-                const nowMs = Date.now();
-                const next = [
-                  { ...inc, uri: resolvedUri, sender: 'partner' as const },
-                  ...prev.filter((g) => g.id !== inc.id),
-                ]
-                  .filter((g) => {
-                    const exp = g.expiresAt
-                      ? new Date(g.expiresAt).getTime()
-                      : new Date(g.createdAt).getTime() + 86400000;
-                    return exp > nowMs;
-                  })
-                  .sort(
-                    (a, b) =>
-                      new Date(b.createdAt).getTime() -
-                      new Date(a.createdAt).getTime()
-                  );
-                AsyncStorage.setItem(STORAGE_KEYS.PHOTO_DROP, JSON.stringify(next)).catch(
-                  () => {}
-                );
-                return next;
-              });
-            })();
+            hydratePartnerPhotoDrop(inc).then((hydratedDrop) => {
+              setGlimpses((prev) => mergePhotoDrops(prev, hydratedDrop));
+            });
           } else if (r.recordType === 'squeeze' && r.data && r.ownerId !== userId) {
             const inc = r.data as SqueezeState;
             if (inc.lastAt && lastPartnerSqueezeAtRef.current === inc.lastAt) continue;
@@ -2440,7 +2215,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     async (itemId: string) => {
       deletedAlbumItemIdsRef.current.add(itemId);
       AsyncStorage.setItem(
-        'aubade_deleted_album_item_ids',
+        DELETED_ALBUM_IDS_KEY,
         JSON.stringify(Array.from(deletedAlbumItemIdsRef.current))
       ).catch(() => {});
       const nextItems = albumItems.filter((i) => i.id !== itemId);
