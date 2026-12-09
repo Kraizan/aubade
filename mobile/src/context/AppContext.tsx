@@ -1308,6 +1308,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       fetchCloudRecords({ roomId, roomKeyB64: activeKey }).then((recs) => {
         const seen = new Set<string>();
+        const seenPhotoIds = new Set<string>();
         for (const r of recs) {
           if (
             (r.recordType === 'squeeze' ||
@@ -1317,8 +1318,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           ) {
             continue;
           }
-          if (seen.has(r.recordType)) continue;
-          seen.add(r.recordType);
+          if (r.recordType !== 'photo_drop') {
+            if (seen.has(r.recordType)) continue;
+            seen.add(r.recordType);
+          }
           if (r.recordType === 'cheat_sheet' && r.data) {
             setCheatSheet(r.data as PartnerCheatSheet);
           } else if (r.recordType === 'date_event' && Array.isArray(r.data)) {
@@ -1376,6 +1379,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             });
           } else if (r.recordType === 'photo_drop' && r.data && r.ownerId !== userId) {
             const inc = r.data as PhotoDrop;
+            if (!inc?.id || seenPhotoIds.has(inc.id)) continue;
+            seenPhotoIds.add(inc.id);
+            const expMs = inc.expiresAt
+              ? new Date(inc.expiresAt).getTime()
+              : new Date(inc.createdAt).getTime() + 86400000;
+            if (expMs <= Date.now()) continue;
             (async () => {
               let resolvedUri = inc.uri;
               if (
@@ -1403,10 +1412,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
                 ) {
                   return prev;
                 }
+                const nowMs = Date.now();
                 const next = [
                   { ...inc, uri: resolvedUri, sender: 'partner' as const },
                   ...prev.filter((g) => g.id !== inc.id),
-                ];
+                ]
+                  .filter((g) => {
+                    const exp = g.expiresAt
+                      ? new Date(g.expiresAt).getTime()
+                      : new Date(g.createdAt).getTime() + 86400000;
+                    return exp > nowMs;
+                  })
+                  .sort(
+                    (a, b) =>
+                      new Date(b.createdAt).getTime() -
+                      new Date(a.createdAt).getTime()
+                  );
                 AsyncStorage.setItem(STORAGE_KEYS.PHOTO_DROP, JSON.stringify(next)).catch(
                   () => {}
                 );
