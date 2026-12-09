@@ -195,6 +195,7 @@ export interface UserProfile {
   isPaired: boolean;
   recoveryPhrase: string[];
   customStatuses?: string[];
+  hiddenPresetStatuses?: string[];
   savedListNames?: string[];
   myStatusNote?: string;
   partnerStatusNote?: string;
