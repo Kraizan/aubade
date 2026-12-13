@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { AppProvider, useApp } from './src/context/AppContext';
@@ -24,11 +24,12 @@ const RootRouter: React.FC = () => {
     return () => sub.remove();
   }, []);
 
+  const dark = useColorScheme() === 'dark';
   const statusBarStyle: 'light' | 'dark' = !isReady
     ? 'light'
     : unlockState === 'onboarding'
-      ? 'light'
-      : unlockState === 'sanctuary' && !appInactive
+      ? (dark ? 'light' : 'dark')
+      : unlockState === 'sanctuary' && (!appInactive || !profile?.stealthEnabled)
         ? (profile?.themeMode === 'dark' ? 'light' : 'dark')
         : 'dark';
 
@@ -57,12 +58,9 @@ const RootRouter: React.FC = () => {
     }
 
     if (unlockState === 'sanctuary') {
-      if (!__DEV__ && !profile?.isPaired) {
-        return <WaitingForPartnerScreen />;
-      }
       return (
         <View style={styles.root}>
-          <SanctuaryShell />
+          {profile?.isPaired ? <SanctuaryShell /> : <WaitingForPartnerScreen />}
           {/* App-switcher privacy shield: overlays cover screen without unmounting Sanctuary when stealth is on */}
           {appInactive && profile?.stealthEnabled && (
             <View style={styles.privacyShield} pointerEvents="none">

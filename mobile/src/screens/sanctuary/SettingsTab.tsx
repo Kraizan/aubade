@@ -17,6 +17,7 @@ import { getCardElevation, getCoupleTheme } from '../../theme/coupleTheme';
 import { DS, TYPOGRAPHY } from '../../theme/designSystem';
 import { AISensitivity, DisguiseTheme, NotificationStealthMode } from '../../types/app';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { RecoveryPhrase } from '../../components/common/RecoveryPhrase';
 import { BottomSheet } from '../../components/common/BottomSheet';
 import {
   getStealthNotificationCopy,
@@ -246,6 +247,10 @@ export const SettingsTab: React.FC = () => {
           </>
         )}
       </View>
+
+      {profile.recoveryPhrase?.length > 0 && (
+        <RecoveryPhrase theme={theme} words={profile.recoveryPhrase} />
+      )}
 
       {/* Notifications & Stealth */}
       <View style={[styles.card, { backgroundColor: theme.surface }, cardShadow]}>

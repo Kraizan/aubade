@@ -76,6 +76,7 @@ import {
   syncPushSettingsToCloud,
   uploadEncryptedMediaToSupabase,
 } from '../services/supabaseSync';
+import { supabase } from '../services/supabase';
 import {
   configureNotificationHandler,
   presentStealthNotification,
@@ -104,6 +105,8 @@ import {
   SECURE_KEYS,
 } from './appStorage';
 
+const demoMode = __DEV__ && process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
+
 interface OnboardingPayload {
   myName: string;
   partnerName: string;
@@ -113,7 +116,7 @@ interface OnboardingPayload {
   realPin: string;
   decoyPin: string;
   partnerCode: string;
-  isPaired: boolean;
+  themeMode: 'light' | 'dark';
   pairMode: 'create' | 'join';
   recoveryPhrase: string[];
 }
@@ -232,6 +235,7 @@ interface AppContextValue {
   }) => Promise<void>;
   switchDevPartnerPerspective: () => Promise<void>;
   unpairAndWipe: () => Promise<void>;
+  restartOnboarding: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -274,7 +278,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       return false;
     });
   }, []);
-  const initialDefaults = useMemo(() => getInitialWorkspaceDefaults(__DEV__), []);
+  const initialDefaults = useMemo(() => getInitialWorkspaceDefaults(demoMode), []);
   const [cheatSheet, setCheatSheet] = useState<PartnerCheatSheet>(
     defaultCheatSheet('boy')
   );
@@ -318,7 +322,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         if (savedProfile) {
           const w = await loadWorkspaceFromStorage(savedProfile, savedKey);
           setProfile(w.profile);
-          setUnlockState(!__DEV__ && w.profile.stealthEnabled ? 'disguised' : 'sanctuary');
+          setUnlockState(w.profile.stealthEnabled ? 'disguised' : 'sanctuary');
           setCheatSheet(w.cheatSheet);
           setDates(w.dates);
           setMessages(w.messages);
@@ -330,9 +334,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           if (w.glimpses) setGlimpses(w.glimpses);
           if (w.partnerFacts) setPartnerFacts(w.partnerFacts);
           const baseLinks =
-            w.savedLinks ?? (__DEV__ ? DEFAULT_SAVED_LINKS : []);
+            w.savedLinks ?? (demoMode ? DEFAULT_SAVED_LINKS : []);
           const withDevSeeds =
-            __DEV__ && !baseLinks.some((l) => l.id === 'sl-3')
+            demoMode && !baseLinks.some((l) => l.id === 'sl-3')
               ? [
                   ...baseLinks,
                   ...DEFAULT_SAVED_LINKS.filter(
@@ -360,7 +364,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           }
           if (w.wishList) setWishList(w.wishList);
           if (w.promptHistory) setPromptHistory(w.promptHistory);
-        } else if (__DEV__) {
+        } else if (demoMode) {
           const roomKey = generateRoomMasterKey();
           roomKeyRef.current = roomKey;
           await setSecureItem(SECURE_KEYS.ROOM_KEY, roomKey);
@@ -386,7 +390,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const completeOnboarding = useCallback(async (payload: OnboardingPayload) => {
-    let roomKey = generateRoomMasterKey();
+    const roomKey = generateRoomMasterKey();
     const salt = generatePartnerCode();
     const hasPins =
       payload.stealthEnabled &&
@@ -395,49 +399,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     const realHash = hasPins ? await hashPin(payload.realPin, salt) : null;
     const decoyHash = hasPins ? await hashPin(payload.decoyPin, salt) : null;
 
-    // Attempt live Supabase anonymous auth + room creation/joining
-    let cloudRoomId: string | undefined;
-    let cloudUserId: string | undefined;
-    let cloudPaired = payload.isPaired;
-
-    try {
-      if (payload.pairMode === 'create') {
-        const res = await createCloudCoupleRoom({
-          inviteCode: payload.partnerCode,
-          rolePreset: payload.rolePreset,
-          disguiseTheme: payload.disguiseTheme,
-        });
-        if (res) {
-          cloudRoomId = res.roomId;
-          cloudUserId = res.userId;
-          await setSecureItem(SECURE_KEYS.IDENTITY_SK, res.secretKey);
-        }
-      } else {
-        const res = await joinCloudCoupleRoom({
-          inviteCode: payload.partnerCode,
-          rolePreset: payload.rolePreset,
-          disguiseTheme: payload.disguiseTheme,
-        });
-        if (res) {
-          cloudRoomId = res.roomId;
-          cloudUserId = res.userId;
-          await setSecureItem(SECURE_KEYS.IDENTITY_SK, res.secretKey);
-          const unsealed = await fetchAndUnsealRoomKey({
-            roomId: res.roomId,
-            myUserId: res.userId,
-            mySecretKeyB64: res.secretKey,
-          });
-          if (unsealed) {
-            roomKey = unsealed;
-            cloudPaired = true;
-          }
-        }
-      }
-    } catch {
-      // Offline fallback — local encrypted vault still works immediately
-    }
+    // A local-only profile would strand the user behind the pairing gate.
+    const connect = payload.pairMode === 'create' ? createCloudCoupleRoom : joinCloudCoupleRoom;
+    const room = await connect({
+      inviteCode: payload.partnerCode,
+      rolePreset: payload.rolePreset,
+      disguiseTheme: payload.disguiseTheme,
+    });
+    if (!room?.roomId || !room.userId) throw new Error('Pairing failed');
 
     await Promise.all([
+      setSecureItem(SECURE_KEYS.IDENTITY_SK, room.secretKey),
       setSecureItem(SECURE_KEYS.ROOM_KEY, roomKey),
       ...(realHash && decoyHash
         ? [
@@ -449,25 +421,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     ]);
     roomKeyRef.current = roomKey;
 
-    if (cloudRoomId) {
+    if (payload.pairMode === 'create') {
       saveRecoveryBackupToCloud({
-        roomId: cloudRoomId,
+        roomId: room.roomId,
         roomKeyB64: roomKey,
         recoveryPhrase: payload.recoveryPhrase,
       }).catch(() => {});
     }
 
     const newProfile: UserProfile = {
-      roomId: cloudRoomId,
-      userId: cloudUserId,
+      roomId: room.roomId,
+      userId: room.userId,
       myName: payload.myName.trim() || 'You',
       partnerName: payload.partnerName.trim() || 'Partner',
       rolePreset: payload.rolePreset,
-      themeMode: payload.rolePreset === 'girl' ? 'light' : 'dark',
+      themeMode: payload.themeMode,
       stealthEnabled: payload.stealthEnabled,
       disguiseTheme: payload.disguiseTheme,
       partnerCode: payload.partnerCode,
-      isPaired: cloudPaired,
+      pairMode: payload.pairMode,
+      isPaired: false,
       recoveryPhrase: payload.recoveryPhrase,
       aiCooldownEnabled: true,
       aiGiftRadarEnabled: true,
@@ -475,69 +448,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       wifiOnlyHDUpload: true,
       autoCacheCapMB: 300,
       parentsAround: false,
-      myMood: __DEV__ ? 'Missing you' : '',
-      partnerMood: __DEV__
-        ? payload.rolePreset === 'boy'
-          ? 'A little stressed'
-          : 'Thinking of you'
-        : '',
+      myMood: '',
+      partnerMood: '',
       partnerAvailability: 'free',
-      partnerBatteryPct: __DEV__ ? 64 : 0,
-      partnerCity: __DEV__ ? 'Mumbai' : '',
-      partnerWeather: __DEV__ ? '27°C · Clear' : '',
+      partnerBatteryPct: 0,
+      partnerCity: '',
+      partnerWeather: '',
       devModeEnabled: __DEV__,
     };
 
-    const onboardingDefaults = getInitialWorkspaceDefaults(__DEV__);
-    const cs = __DEV__ ? defaultCheatSheet(payload.rolePreset) : emptyCheatSheet();
+    const onboardingDefaults = getInitialWorkspaceDefaults(false);
+    const cs = emptyCheatSheet();
     const dt = onboardingDefaults.dates;
 
-    // Only seed sample chat & gift items in __DEV__; production starts completely clean
-    const starterMessages: ChatMessage[] = __DEV__
-      ? (() => {
-          const welcomeText = `Hey ${newProfile.myName} ❤️ Our private space is live & end-to-end encrypted.`;
-          const hintText =
-            payload.rolePreset === 'boy'
-              ? "Btw I've been eyeing that white oversized hoodie all week 🥺"
-              : 'Btw my favorite cold brew tumbler broke today 😅';
-          const enc1 = encryptWithRoomKey(welcomeText, roomKey);
-          const enc2 = encryptWithRoomKey(hintText, roomKey);
-          return [
-            {
-              id: 'm-1',
-              sender: 'partner',
-              text: welcomeText,
-              ciphertext: enc1.ciphertext,
-              nonce: enc1.nonce,
-              createdAt: new Date(Date.now() - 3600_000).toISOString(),
-              messageType: 'text',
-            },
-            {
-              id: 'm-2',
-              sender: 'partner',
-              text: hintText,
-              ciphertext: enc2.ciphertext,
-              nonce: enc2.nonce,
-              createdAt: new Date(Date.now() - 1200_000).toISOString(),
-              messageType: 'text',
-            },
-          ];
-        })()
-      : [];
-
-    const starterGifts: GiftIdea[] = __DEV__
-      ? [
-          {
-            id: 'g-1',
-            idea: 'Iced caramel latte & dark chocolate',
-            sourceQuote: 'Btw I have been eyeing that white oversized hoodie',
-            detectedAt: 'Today · Sample',
-            isDone: false,
-          },
-        ]
-      : [];
-
+    const starterMessages = onboardingDefaults.messages;
+    const starterGifts = onboardingDefaults.giftIdeas;
     const starterAlbumItems = onboardingDefaults.albumItems;
+
+    await persistOnboardingWorkspace({
+      profile: newProfile,
+      cheatSheet: cs,
+      dates: dt,
+      messages: starterMessages,
+      albums: onboardingDefaults.albums,
+      albumItems: starterAlbumItems,
+      giftIdeas: starterGifts,
+    });
 
     setProfile(newProfile);
     setCheatSheet(cs);
@@ -555,16 +491,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setSavedLinks(onboardingDefaults.savedLinks);
     setWishList(onboardingDefaults.wishList);
 
-    await persistOnboardingWorkspace({
-      profile: newProfile,
-      cheatSheet: cs,
-      dates: dt,
-      messages: starterMessages,
-      albums: onboardingDefaults.albums,
-      albumItems: starterAlbumItems,
-      giftIdeas: starterGifts,
-    });
-
     // Seal into the disguise if stealth is enabled; otherwise enter Aubade directly
     setUnlockState(payload.stealthEnabled ? 'disguised' : 'sanctuary');
   }, []);
@@ -577,37 +503,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     const sk = await getSecureItem(SECURE_KEYS.IDENTITY_SK);
     if (!sk) return false;
 
-    const unsealed = await fetchAndUnsealRoomKey({
+    // Only the creator distributes a key. A joining phone must never send
+    // its temporary local key back while waiting for the creator.
+    const unsealed = current.pairMode === 'create' ? null : await fetchAndUnsealRoomKey({
       roomId: current.roomId,
       myUserId: current.userId,
       mySecretKeyB64: sk,
     });
+    if (!unsealed) {
+      if (current.pairMode === 'join') return false;
+      const sealed = await checkPartnerJoinedAndSealKey({
+        roomId: current.roomId,
+        myUserId: current.userId,
+        mySecretKeyB64: sk,
+        roomMasterKeyB64: roomKey,
+      });
+      if (!sealed) return false;
+    }
+    if (profileRef.current?.roomId !== current.roomId) return false;
     if (unsealed) {
-      roomKeyRef.current = unsealed;
       await setSecureItem(SECURE_KEYS.ROOM_KEY, unsealed);
-      const updated = { ...current, isPaired: true };
-      setProfile(updated);
-      AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(updated)).catch(
-        () => {}
-      );
-      return true;
+      roomKeyRef.current = unsealed;
+      saveRecoveryBackupToCloud({
+        roomId: current.roomId,
+        roomKeyB64: unsealed,
+        recoveryPhrase: current.recoveryPhrase,
+      }).catch(() => {});
     }
-
-    const sealed = await checkPartnerJoinedAndSealKey({
-      roomId: current.roomId,
-      myUserId: current.userId,
-      mySecretKeyB64: sk,
-      roomMasterKeyB64: roomKey,
-    });
-    if (sealed) {
-      const updated = { ...current, isPaired: true };
-      setProfile(updated);
-      AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(updated)).catch(
-        () => {}
-      );
-      return true;
-    }
-    return false;
+    const updated = { ...current, isPaired: true };
+    await AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(updated));
+    setProfile(updated);
+    return true;
   }, []);
 
   const verifyPin = useCallback(
@@ -955,7 +881,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     const roomId = profile?.roomId;
     const userId = profile?.userId;
     const roomKey = roomKeyRef.current;
-    if (!roomId || !userId || !roomKey || unlockState !== 'sanctuary') return;
+    if (!roomId || !userId || !roomKey || !profile.isPaired || unlockState !== 'sanctuary') return;
 
     // Self-heal room key if partner sealed a key envelope after we joined
     getSecureItem(SECURE_KEYS.IDENTITY_SK).then(async (sk) => {
@@ -1002,27 +928,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
     );
-
-    // If waiting for partner, check if partner joined & seal room key
-    if (!profile.isPaired) {
-      getSecureItem(SECURE_KEYS.IDENTITY_SK).then((sk) => {
-        if (!sk) return;
-        checkPartnerJoinedAndSealKey({
-          roomId,
-          myUserId: userId,
-          mySecretKeyB64: sk,
-          roomMasterKeyB64: roomKey,
-        }).then((sealed) => {
-          if (sealed) {
-            const updated = { ...profile, isPaired: true };
-            setProfile(updated);
-            AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(updated)).catch(
-              () => {}
-            );
-          }
-        });
-      });
-    }
 
     const unsub = subscribeToRoomMessages({
       roomId,
@@ -1374,7 +1279,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       unsub();
       unsubRecords();
     };
-  }, [profile?.roomId, profile?.userId, unlockState, roomKeyVersion, triggerSqueezeHaptic]);
+  }, [profile?.roomId, profile?.userId, profile?.isPaired, unlockState, roomKeyVersion, triggerSqueezeHaptic]);
 
   const sendMessage = useCallback(
     async (
@@ -2554,10 +2459,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     ]);
   }, [profile, messages, dailyQuestion, squeeze, glimpses]);
 
-  const unpairAndWipe = useCallback(async () => {
-    if (profile?.roomId) {
-      await deleteCloudRoom(profile.roomId).catch(() => {});
-    }
+  const clearLocalWorkspace = useCallback(async () => {
     await Promise.all([
       AsyncStorage.multiRemove(Object.values(STORAGE_KEYS)),
       deleteSecureItem(SECURE_KEYS.ROOM_KEY),
@@ -2582,6 +2484,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setSqueeze(emptyState.squeeze);
     setDailyQuestion(emptyState.dailyQuestion);
     setUnlockState('onboarding');
+  }, []);
+
+  const restartOnboarding = useCallback(async () => {
+    if (profileRef.current?.isPaired) return;
+    // One room per anonymous user. Release this session without deleting
+    // the other phone's room when a pending invite is abandoned.
+    const result = await supabase?.auth.signOut({ scope: 'local' });
+    if (result?.error) throw result.error;
+    await clearLocalWorkspace();
+  }, [clearLocalWorkspace]);
+
+  const unpairAndWipe = useCallback(async () => {
+    if (profile?.roomId) {
+      await deleteCloudRoom(profile.roomId).catch(() => {});
+    }
+    await clearLocalWorkspace();
   }, []);
 
   // Auto-prune 24h expired Clicks on foreground + every 60s
@@ -2694,6 +2612,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       uploadPrivateMedia,
       switchDevPartnerPerspective,
       unpairAndWipe,
+      restartOnboarding,
     }),
     [
       isReady,
@@ -2767,6 +2686,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       uploadPrivateMedia,
       switchDevPartnerPerspective,
       unpairAndWipe,
+      restartOnboarding,
     ]
   );
 

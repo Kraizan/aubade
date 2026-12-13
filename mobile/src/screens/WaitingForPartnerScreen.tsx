@@ -1,199 +1,123 @@
-import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Share,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ConfirmDialog } from '../components/common/ConfirmDialog';
+import { RecoveryPhrase } from '../components/common/RecoveryPhrase';
+import { PairingPage } from '../components/onboarding/PairingPage';
 import { useApp } from '../context/AppContext';
+import { getCoupleTheme } from '../theme/coupleTheme';
+import { DS, SPACING, TYPOGRAPHY } from '../theme/designSystem';
 
-export const WaitingForPartnerScreen: React.FC = () => {
-  const { profile, checkPairingStatus, lockToDisguise, unpairAndWipe } = useApp();
-  const [checking, setChecking] = useState(false);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
-
-  const code = profile?.partnerCode ?? '';
+export function WaitingForPartnerScreen() {
+  const { profile, checkPairingStatus, lockToDisguise, restartOnboarding } = useApp();
+  const [confirm, setConfirm] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [shareError, setShareError] = useState(false);
+  const [resetError, setResetError] = useState(false);
+  const checking = useRef<Promise<boolean> | null>(null);
+  const connected = Boolean(profile?.roomId && profile.userId);
 
   useEffect(() => {
+    if (!connected || confirm || resetting) return;
     let active = true;
-    const poll = async () => {
-      if (!active) return;
-      await checkPairingStatus();
-    };
-    poll();
-    const timer = setInterval(poll, 4000);
+    async function check() {
+      if (!active || checking.current || AppState.currentState !== 'active') return;
+      try {
+        checking.current = checkPairingStatus();
+        await checking.current;
+        if (active) setOffline(false);
+      } catch {
+        if (active) setOffline(true);
+      } finally {
+        checking.current = null;
+      }
+    }
+    void check();
+    const timer = setInterval(check, 4000);
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') void check();
+    });
     return () => {
       active = false;
+      sub.remove();
       clearInterval(timer);
     };
-  }, [checkPairingStatus]);
+  }, [checkPairingStatus, confirm, connected, resetting]);
 
-  const handleCheckNow = async () => {
-    setChecking(true);
-    setStatusNote(null);
-    const paired = await checkPairingStatus();
-    setChecking(false);
-    if (!paired) {
-      setStatusNote('Still waiting for your partner to enter this code.');
-    }
-  };
+  if (!profile) return null;
+  const theme = getCoupleTheme(profile.rolePreset, profile.themeMode);
+  const joining = profile.pairMode === 'join';
+  const code = profile.partnerCode;
+  const link = [TYPOGRAPHY.button, { color: theme.primary }];
 
   return (
-    <SafeAreaView style={styles.root}>
-      <View style={styles.card}>
-        <Text style={styles.kicker}>AUBADE · WAITING TO PAIR</Text>
-        <Text style={styles.title}>
-          Waiting for {profile?.partnerName || 'your partner'}
-        </Text>
-        <Text style={styles.subtitle}>
-          Aubade opens once both of you are paired and your end-to-end
-          encryption keys are exchanged.
-        </Text>
-
-        <View style={styles.codeBox}>
-          <Text style={styles.codeLabel}>YOUR INVITE CODE</Text>
-          <Text style={styles.codeValue}>{code}</Text>
-        </View>
-
-        <TouchableOpacity
-          style={styles.primaryBtn}
-          onPress={() => {
-            Share.share({
-              message: `Join me on Aubade with code: ${code}`,
-            }).catch(() => {});
-          }}
-        >
-          <Ionicons name="share-outline" size={16} color="#F6F4F0" />
-          <Text style={styles.primaryBtnText}>Share Invite Code</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.secondaryBtn}
-          onPress={handleCheckNow}
-          disabled={checking}
-        >
-          {checking ? (
-            <ActivityIndicator size="small" color="#1A1917" />
-          ) : (
-            <Text style={styles.secondaryBtnText}>Check Pairing Status</Text>
-          )}
-        </TouchableOpacity>
-
-        {statusNote ? <Text style={styles.note}>{statusNote}</Text> : null}
-
-        <View style={styles.footerRow}>
-          {profile?.stealthEnabled && (
-            <TouchableOpacity onPress={lockToDisguise}>
-              <Text style={styles.linkText}>Back to cover</Text>
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity onPress={unpairAndWipe}>
-            <Text style={styles.linkText}>Start over / Enter code</Text>
+    <PairingPage theme={theme} myName={profile.myName} partnerName={profile.partnerName}
+      title={!connected ? 'Invite unavailable' : joining ? 'Code accepted.' : 'Your invite code'}
+      hint={!connected ? 'This invite wasn’t registered. Start over with an internet connection.'
+        : joining ? 'Ask your partner to open Aubade. You’ll be in as soon as both phones connect.'
+        : 'Send this code only to your partner. It’s good for 24 hours. Keep Aubade open while they join.'}>
+      {connected && !joining && (
+        <>
+          <Text selectable accessibilityLabel={`Invite code: ${code.split('').join(' ')}`}
+            style={[styles.code, { color: theme.text }]}>{code}</Text>
+          <TouchableOpacity accessibilityRole="button" style={[DS.primaryBtn, { backgroundColor: theme.primary }]}
+            onPress={async () => {
+              setShareError(false);
+              try {
+                await Share.share({ message: `Open Aubade, choose “I have a code” and enter ${code}` });
+              } catch {
+                setShareError(true);
+              }
+            }}>
+            <Text style={[TYPOGRAPHY.primaryBtnText, { color: theme.primaryText }]}>Share invite code</Text>
           </TouchableOpacity>
-        </View>
-      </View>
-    </SafeAreaView>
+          {shareError && <Text accessibilityRole="alert" style={{ color: theme.dangerText }}>
+            Sharing didn’t open. Select the code above to copy it.
+          </Text>}
+        </>
+      )}
+      {connected && (
+        <>
+          <View style={styles.status}>
+            <ActivityIndicator color={theme.primary} />
+            <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.body, { color: theme.textMuted }]}>
+              {offline ? 'Connection lost. Retrying…' : joining ? 'Connecting both phones…' : 'Waiting for your partner…'}
+            </Text>
+          </View>
+          <RecoveryPhrase theme={theme} words={profile.recoveryPhrase} />
+        </>
+      )}
+      {profile.stealthEnabled && (
+        <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={lockToDisguise}>
+          <Text style={link}>Back to cover</Text>
+        </TouchableOpacity>
+      )}
+      <TouchableOpacity accessibilityRole="button" style={styles.action} disabled={resetting}
+        onPress={() => setConfirm(true)}>
+        <Text style={link}>{resetting ? 'Resetting…' : 'Start over'}</Text>
+      </TouchableOpacity>
+      {resetError && <Text accessibilityRole="alert" style={{ color: theme.dangerText }}>Couldn’t reset. Try again.</Text>}
+      <ConfirmDialog visible={confirm} theme={theme} title="Start over?" destructive
+        message="This clears your setup on this phone. You’ll need a new invite to connect."
+        confirmLabel="Start over" onCancel={() => setConfirm(false)}
+        onConfirm={async () => {
+          setResetting(true);
+          setConfirm(false);
+          try {
+            // A poll may already be saving the paired profile. Never erase it.
+            if (await checking.current?.catch(() => false)) return;
+            await restartOnboarding();
+          } catch {
+            setResetError(true);
+            setResetting(false);
+          }
+        }} />
+    </PairingPage>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: '#111110',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  card: {
-    backgroundColor: '#1C1B18',
-    borderRadius: 20,
-    padding: 24,
-    gap: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(246, 244, 240, 0.08)',
-  },
-  kicker: {
-    color: '#A59E92',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.4,
-  },
-  title: {
-    color: '#F6F4F0',
-    fontSize: 24,
-    fontWeight: '700',
-  },
-  subtitle: {
-    color: '#A59E92',
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  codeBox: {
-    backgroundColor: '#111110',
-    borderRadius: 14,
-    paddingVertical: 18,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-    gap: 6,
-    marginVertical: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(246, 244, 240, 0.1)',
-  },
-  codeLabel: {
-    color: '#A59E92',
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: 1.2,
-  },
-  codeValue: {
-    color: '#F6F4F0',
-    fontSize: 30,
-    fontWeight: '700',
-    letterSpacing: 6,
-    fontVariant: ['tabular-nums'],
-  },
-  primaryBtn: {
-    backgroundColor: '#C48A78',
-    borderRadius: 12,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  primaryBtnText: {
-    color: '#F6F4F0',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  secondaryBtn: {
-    backgroundColor: '#F6F4F0',
-    borderRadius: 12,
-    paddingVertical: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryBtnText: {
-    color: '#1A1917',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  note: {
-    color: '#A59E92',
-    fontSize: 12,
-    textAlign: 'center',
-  },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  linkText: {
-    color: '#A59E92',
-    fontSize: 13,
-    textDecorationLine: 'underline',
-  },
+  code: { ...TYPOGRAPHY.numeric, fontSize: 34, fontWeight: '600', letterSpacing: 5, textAlign: 'center' },
+  status: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: SPACING.sm },
+  action: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 });

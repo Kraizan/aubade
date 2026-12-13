@@ -285,7 +285,6 @@ export async function persistOnboardingWorkspace(params: {
   giftIdeas: GiftIdea[];
 }) {
   await Promise.all([
-    AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(params.profile)),
     AsyncStorage.setItem(STORAGE_KEYS.CHEAT_SHEET, JSON.stringify(params.cheatSheet)),
     AsyncStorage.setItem(STORAGE_KEYS.DATES, JSON.stringify(params.dates)),
     AsyncStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(params.messages)),
@@ -293,4 +292,6 @@ export async function persistOnboardingWorkspace(params: {
     AsyncStorage.setItem(STORAGE_KEYS.ALBUM_ITEMS, JSON.stringify(params.albumItems)),
     AsyncStorage.setItem(STORAGE_KEYS.GIFTS, JSON.stringify(params.giftIdeas)),
   ]);
+  // The profile is the launch marker. Only publish it after setup succeeds.
+  await AsyncStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(params.profile));
 }

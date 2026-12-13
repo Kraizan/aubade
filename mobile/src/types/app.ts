@@ -192,6 +192,7 @@ export interface UserProfile {
   stealthEnabled?: boolean;
   disguiseTheme: DisguiseTheme;
   partnerCode: string;
+  pairMode?: 'create' | 'join';
   isPaired: boolean;
   recoveryPhrase: string[];
   customStatuses?: string[];
